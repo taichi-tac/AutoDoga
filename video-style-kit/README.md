@@ -33,6 +33,19 @@ python -m video_style_kit run ~/Videos/lecture.mp4 \
 
 詳細は `SKILL.md`。
 
+## Claude editorial（任意）
+
+`ANTHROPIC_API_KEY` を設定すると、editorial pass が Claude (Opus 4.7) に切り替わり、
+強調語選び・セクション分割・ショート候補選定の質が上がります。
+
+```bash
+video-style-kit setup        # 対話的にキーを ~/.zshrc に保存（chmod 600）
+video-style-kit doctor       # 状態確認
+```
+
+キーがない場合は **rule-based heuristic で必ず動きます**。fallback 設計なのでスキル
+配布先のユーザーが自分のキーを持っていなくてもパイプラインは止まりません。
+
 ## 特徴
 
 | 特徴 | このスキル | OpusClip / Vizard / CapCut |

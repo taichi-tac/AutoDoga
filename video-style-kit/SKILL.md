@@ -33,15 +33,25 @@ Claude Code から自然言語で呼び出せる、ローカル動画編集ス�
 
 ```
 > ~/Videos/interview.mp4 をビジネス解説プリセットで編集して
+> 音声 ~/Audio/podcast.mp3 を縦動画にして
 ```
 
-Claude Code は以下を実行します：
+Claude Code が呼ぶべきコマンド（必ず venv を使う）：
 
-1. `video-style-kit` CLI が依存環境を満たすか確認
-2. プリセット名（business-explainer 等）をユーザーに確認
-3. `python -m video_style_kit run <input> --preset business-explainer` を起動
-4. 出力ファイルパスとログをユーザーに提示
-5. ショート候補 3 本の選定理由を提示
+```bash
+# このスキルの venv 経由で実行する。グローバル python では足りない依存があります。
+cd /Users/user/Documents/Cursor/AutoDoga/video-style-kit && \
+    .venv/bin/video-style-kit run <input> --preset business-explainer --output ./out
+```
+
+Claude Code は以下を実行してください：
+
+1. `video-style-kit doctor` で依存が揃っているか確認
+2. 入力が音声 (.mp3/.wav/.m4a) の場合は `--audio-only` (自動判定) と `--bg-resolution` を確認
+3. プリセット名（business-explainer / education / gaming-reaction / cooking / podcast-video）を確認
+4. `.venv/bin/video-style-kit run` を起動
+5. `out/edit_plan.json` の sections / emphasis / shorts を要約してユーザーに提示
+6. 必要なら `edit_plan.json` を編集して `render --plan` で再レンダリング
 
 ### コマンドラインから
 

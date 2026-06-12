@@ -57,16 +57,33 @@ def make_edit_plan(
     preset: Preset,
     duration_seconds: float,
     model: str = "claude-opus-4-7",
+    quiet_keyless: bool = False,
 ) -> EditPlan:
     """Try Claude API; fall back to rule-based on any failure."""
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
+        if not quiet_keyless:
+            _print_keyless_notice()
         return _fallback_plan(segments, preset, duration_seconds)
     try:
         return _claude_plan(segments, preset, duration_seconds, model)
     except Exception as e:  # noqa: BLE001 — fail open to rule-based
         print(f"[editorial] Claude call failed ({e}); falling back to heuristic.")
         return _fallback_plan(segments, preset, duration_seconds)
+
+
+def _print_keyless_notice() -> None:
+    """User-facing setup hint when ANTHROPIC_API_KEY is missing."""
+    print(
+        "\n"
+        "[editorial] \033[33mANTHROPIC_API_KEY is not set\033[0m\n"
+        "  → Using rule-based heuristic (full pipeline still works).\n"
+        "  → For Claude (Opus 4.7) editorial decisions, set your key:\n"
+        "      1. Get a key:  https://console.anthropic.com/settings/keys\n"
+        "      2. Save it:    video-style-kit setup\n"
+        "      3. Verify:     video-style-kit doctor\n"
+        "  → Suppress this notice with: --quiet-keyless\n"
+    )
 
 
 def _claude_plan(

@@ -120,6 +120,11 @@ def run(
         "--bg-resolution",
         help="Background resolution for audio-only mode (e.g. 1080x1920 for vertical)",
     ),
+    quiet_keyless: bool = typer.Option(
+        False,
+        "--quiet-keyless",
+        help="Suppress the ANTHROPIC_API_KEY setup notice when running without a key",
+    ),
 ) -> None:
     """Run the full editing pipeline on one video or audio file."""
     _ensure_input(input_path)
@@ -172,7 +177,7 @@ def run(
     duration = media_duration_seconds(input_path)
     _log(f"duration: {duration:.1f}s")
     _log("generating edit plan…")
-    plan = make_edit_plan(segments, preset, duration)
+    plan = make_edit_plan(segments, preset, duration, quiet_keyless=quiet_keyless)
     plan_path = output_dir / "edit_plan.json"
     write_plan(plan, plan_path)
     _log(f"edit_plan.json saved: {plan_path}", style="green")
@@ -284,6 +289,87 @@ def render(
     render_ass(segments, plan, preset.caption, ass_path, resolution=(width, height))
     render_main(input_path, keep_ranges, ass_path, plan, preset, output)
     _log(f"rendered: {output}", style="green")
+
+
+@app.command()
+def setup() -> None:
+    """Interactive setup for ANTHROPIC_API_KEY (optional).
+
+    Without an API key the pipeline still works (rule-based heuristic).
+    With a key, Claude (Opus 4.7) takes over the editorial pass for
+    higher-quality emphasis selection, section splitting, and shorts picks.
+    """
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        console.print(
+            "[green]ANTHROPIC_API_KEY is already set.[/]  "
+            "Run [bold]video-style-kit doctor[/] to confirm."
+        )
+        raise typer.Exit(0)
+
+    console.print(
+        "\n[bold cyan]video-style-kit setup — ANTHROPIC_API_KEY[/]\n"
+    )
+    console.print(
+        "Without a key, the pipeline uses a rule-based heuristic for editorial decisions.\n"
+        "Setting a key enables Claude (Opus 4.7) for higher-quality emphasis, section\n"
+        "splitting, and shorts picks. Cost is typically <\\$0.05 per 10-minute video.\n"
+    )
+    console.print("[bold]1.[/] Get a key:  https://console.anthropic.com/settings/keys")
+    console.print(
+        "[bold]2.[/] Paste it below (input is hidden). "
+        "Press Enter without input to skip."
+    )
+
+    import getpass
+
+    try:
+        key = getpass.getpass("   ANTHROPIC_API_KEY: ").strip()
+    except (KeyboardInterrupt, EOFError):
+        console.print("\n[yellow]cancelled[/]")
+        raise typer.Exit(1)
+
+    if not key:
+        console.print("[yellow]skipped[/]")
+        raise typer.Exit(0)
+    if not key.startswith("sk-ant-"):
+        console.print(
+            "[red]warning[/]: keys usually start with 'sk-ant-'. Saving anyway."
+        )
+
+    shell_file = _detect_shell_rc()
+    line = f'export ANTHROPIC_API_KEY="{key}"'
+    marker = "# video-style-kit: ANTHROPIC_API_KEY"
+
+    existing = shell_file.read_text() if shell_file.exists() else ""
+    if marker in existing:
+        console.print(
+            f"[yellow]{shell_file}[/] already has a video-style-kit key entry. "
+            "Edit it manually."
+        )
+        raise typer.Exit(1)
+
+    with shell_file.open("a") as f:
+        f.write(f"\n{marker}\n{line}\n")
+    try:
+        shell_file.chmod(0o600)
+    except OSError:
+        pass
+    console.print(f"[green]wrote[/] {shell_file}")
+    console.print(
+        f"\n[bold]3.[/] Reload your shell or open a new terminal:\n"
+        f"      [cyan]source {shell_file}[/]\n"
+        f"[bold]4.[/] Verify:  [cyan]video-style-kit doctor[/]"
+    )
+
+
+def _detect_shell_rc() -> Path:
+    home = Path.home()
+    shell = os.environ.get("SHELL", "")
+    if "zsh" in shell:
+        return home / ".zshrc"
+    if "bash" in shell:
+        return home / ".bashrc"
+    return home / ".profile"
 
 
 @app.command()

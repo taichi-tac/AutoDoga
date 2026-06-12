@@ -88,15 +88,38 @@ fi
 
 # ── Done ──────────────────────────────────────────────────────────────
 say "done."
+
+if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+    cat <<'OUT'
+
+┌─────────────────────────────────────────────────────────────────────┐
+│  Optional: enable Claude (Opus 4.7) for editorial decisions         │
+├─────────────────────────────────────────────────────────────────────┤
+│  Without a key, the pipeline still works (rule-based heuristic).    │
+│  With a key, Claude makes higher-quality decisions on:              │
+│    • which words to color-emphasize                                 │
+│    • where sections begin/end                                       │
+│    • which moments make the best 60-second shorts                   │
+│                                                                     │
+│  Cost: typically under $0.05 per 10-minute video.                   │
+│                                                                     │
+│  Setup (one-time):                                                  │
+│    1. Get a key:  https://console.anthropic.com/settings/keys       │
+│    2. Run:        video-style-kit setup                             │
+│       (the command guides you and writes to ~/.zshrc safely)        │
+│    3. Verify:     video-style-kit doctor                            │
+└─────────────────────────────────────────────────────────────────────┘
+OUT
+else
+    say "ANTHROPIC_API_KEY detected — Claude editorial pass will be used."
+fi
+
 cat <<'OUT'
 
 Next steps:
   1) Activate the venv:    source .venv/bin/activate
   2) Sanity-check:         video-style-kit doctor
   3) Try it:               video-style-kit run <input.mp4> --preset business-explainer
-
-If you don't have ANTHROPIC_API_KEY set, the editorial pass falls back to a
-rule-based heuristic — the pipeline still works end-to-end.
 
 Restart Claude Code so it picks up the new SKILL.md.
 OUT
