@@ -1,0 +1,37 @@
+video-style-kit credits
+
+== Software ==
+video-style-kit itself: MIT License (c) 2026 taichi-tac
+
+== Bundled or Recommended Assets ==
+
+Sound Effects:
+  Source: OtoLogic (https://otologic.jp/)
+  License: CC BY 4.0
+  Required attribution: "OtoLogic" (https://otologic.jp/)
+  Note: Replace files under assets/se/ with the curated OtoLogic pack at install time.
+
+BGM:
+  Source: 甘茶の音楽工房 (https://amachamusic.chagasi.com/)
+  License: Free for commercial use with credit
+  Required attribution: "BGM: 甘茶の音楽工房 (https://amachamusic.chagasi.com/)"
+  Note: Replace files under assets/bgm/ with downloaded tracks at install time.
+
+Fonts:
+  Source: Source Han Sans / 源ノ角ゴシック
+  License: SIL Open Font License 1.1
+  Note: Install via install.sh which fetches from upstream releases.
+
+== Third-party Python packages ==
+faster-whisper      — MIT
+auto-editor         — Unlicense
+anthropic           — MIT
+pydantic            — MIT
+typer               — MIT
+
+== Models referenced ==
+kotoba-tech/kotoba-whisper-v2.0 — see model card on HuggingFace for license.
+
+== Effect sounds NOT bundled ==
+効果音ラボ (https://soundeffect-lab.info/) sounds are NOT redistributable.
+They can be fetched at runtime with --fetch-additional-se flag.
