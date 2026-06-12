@@ -1,0 +1,84 @@
+{
+  "name": "cooking",
+  "display_name": "料理・工程",
+  "description": "料理動画・How-to系。工程番号字幕、俯瞰ショット維持、手元ズーム、温かみのある色調。",
+  "version": "0.1.0",
+  "caption": {
+    "font_family": "Source Han Sans JP",
+    "font_weight": "Bold",
+    "font_size_px": 60,
+    "base_color": "#FFFFFF",
+    "stroke_color": "#3A2818",
+    "stroke_width_px": 4,
+    "emphasis_colors": {
+      "keyword": "#FFA94D",
+      "number": "#FFD43B",
+      "callout": "#FF6B9A"
+    },
+    "position": "bottom-third",
+    "max_chars_per_line": 16,
+    "max_lines": 2,
+    "fade_in_ms": 200,
+    "fade_out_ms": 200,
+    "target_density_per_minute": 18
+  },
+  "cut": {
+    "silence_db": -36,
+    "min_silence_ms": 600,
+    "min_clip_ms": 400,
+    "trim_padding_ms": 180,
+    "target_avg_shot_seconds": 3.2
+  },
+  "effects": {
+    "zoom_punch": {
+      "enabled": true,
+      "max_per_minute": 2,
+      "scale": 1.05,
+      "duration_ms": 400,
+      "trigger": "ingredient_reveal"
+    },
+    "freeze_frame": {"enabled": false},
+    "se": {
+      "enabled": true,
+      "max_per_minute": 3,
+      "library": "otologic_basic",
+      "candidates": [
+        {"id": "soft_chime", "trigger": "step_change"},
+        {"id": "pop_in", "trigger": "telop_in"},
+        {"id": "ding", "trigger": "highlight"}
+      ]
+    }
+  },
+  "audio": {
+    "bgm_track": "amacha/warm_loop_01.mp3",
+    "bgm_gain_db": -26,
+    "sidechain_compress": {
+      "threshold_db": -28,
+      "ratio": 5.0,
+      "attack_ms": 50,
+      "release_ms": 700
+    },
+    "loudnorm_target_lufs": -15.0,
+    "loudnorm_target_tp_db": -1.5
+  },
+  "shorts": {
+    "duration_seconds": 45,
+    "count": 3,
+    "min_hook_score": 0.5,
+    "selection_criteria": [
+      "completed dish reveal",
+      "key technique",
+      "common mistake fix"
+    ]
+  },
+  "render": {
+    "video_codec": "libx264",
+    "video_crf": 19,
+    "preset": "medium",
+    "pix_fmt": "yuv420p",
+    "audio_codec": "aac",
+    "audio_bitrate": "192k",
+    "fps_lock": 30,
+    "resolution": "source"
+  }
+}
