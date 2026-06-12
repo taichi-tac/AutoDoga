@@ -30,16 +30,21 @@ class Segment:
 
 def transcribe(
     input_path: Path,
-    model_name: str = "kotoba-tech/kotoba-whisper-v2.0",
+    model_name: str = "small",
     device: str = "auto",
-    compute_type: str = "default",
+    compute_type: str = "int8",
     language: str = "ja",
     initial_prompt: str | None = None,
+    fallback_model: str = "base",
 ) -> list[Segment]:
     """Transcribe a media file and return word-timestamped segments.
 
+    Tries the preferred Japanese-tuned CT2 model first; falls back to upstream
+    Whisper large-v3 if the model is unavailable (typically when the HF repo
+    name passed in is the unconverted transformers format).
+
     Suppresses common Japanese Whisper hallucinations via initial_prompt and
-    VAD filter.
+    a VAD prefilter.
     """
     from faster_whisper import WhisperModel  # imported lazily to keep CLI fast
 
@@ -48,7 +53,15 @@ def transcribe(
         # by anchoring the model on neutral context.
         initial_prompt = "これは日本語の解説動画です。話者は丁寧語で説明しています。"
 
-    model = WhisperModel(model_name, device=device, compute_type=compute_type)
+    try:
+        model = WhisperModel(model_name, device=device, compute_type=compute_type)
+    except (RuntimeError, ValueError) as e:
+        # Common cause: the HF repo is in transformers format, not CT2.
+        print(
+            f"[transcribe] failed to load '{model_name}' ({e.__class__.__name__});"
+            f" falling back to '{fallback_model}'"
+        )
+        model = WhisperModel(fallback_model, device=device, compute_type=compute_type)
     segments_iter, _info = model.transcribe(
         str(input_path),
         language=language,

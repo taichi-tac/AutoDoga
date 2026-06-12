@@ -109,14 +109,40 @@ def run(
     keep_intermediate: bool = typer.Option(
         True, "--keep-intermediate/--clean", help="Keep work/ files for debugging"
     ),
+    audio_only: bool = typer.Option(
+        False,
+        "--audio-only",
+        help="Force audio-only mode (synthesize black-bg video). "
+        "Auto-detected for .mp3/.wav/.m4a inputs.",
+    ),
+    bg_resolution: str = typer.Option(
+        "1920x1080",
+        "--bg-resolution",
+        help="Background resolution for audio-only mode (e.g. 1080x1920 for vertical)",
+    ),
 ) -> None:
-    """Run the full editing pipeline on one video."""
+    """Run the full editing pipeline on one video or audio file."""
     _ensure_input(input_path)
     preset = load_preset(preset_name)
     _log(f"preset: {preset.display_name} ({preset.name})")
     output_dir.mkdir(parents=True, exist_ok=True)
     work_dir = output_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
+
+    # 0) Audio-only: wrap in synthetic black-bg video
+    from .audio_only import is_audio_only, make_black_bg_video
+
+    if audio_only or is_audio_only(input_path):
+        wrapped = work_dir / "audio_wrapped.mp4"
+        if not wrapped.exists():
+            try:
+                w, h = (int(x) for x in bg_resolution.lower().split("x"))
+            except ValueError:
+                console.print(f"[red]invalid --bg-resolution: {bg_resolution}[/]")
+                raise typer.Exit(code=2)
+            _log(f"audio-only: wrapping in black {w}x{h} background…")
+            make_black_bg_video(input_path, wrapped, width=w, height=h)
+        input_path = wrapped
 
     # 1) Transcribe
     from .transcribe import transcribe, write_transcript
