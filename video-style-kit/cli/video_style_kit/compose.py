@@ -129,13 +129,19 @@ def render_main(
         afilters.append(
             f"[{bgm_input_index}:a]volume={bgm_gain}dB[bgm_raw]"
         )
+        # The speech/mixed label feeds BOTH the sidechain key and the final
+        # mix, so it must be duplicated with asplit — an ffmpeg label can only
+        # be consumed as an input once.
         afilters.append(
-            f"[bgm_raw][{se_mixed_label}]sidechaincompress="
+            f"[{se_mixed_label}]asplit=2[duck_key][duck_main]"
+        )
+        afilters.append(
+            f"[bgm_raw][duck_key]sidechaincompress="
             f"threshold={10 ** (sc.threshold_db / 20):.4f}:ratio={sc.ratio}:"
             f"attack={sc.attack_ms}:release={sc.release_ms}[bgm_ducked]"
         )
         afilters.append(
-            f"[bgm_ducked][{se_mixed_label}]amix=inputs=2:normalize=0[premix]"
+            f"[bgm_ducked][duck_main]amix=inputs=2:normalize=0[premix]"
         )
         final_label = "premix"
 
