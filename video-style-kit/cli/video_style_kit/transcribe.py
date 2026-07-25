@@ -103,7 +103,7 @@ def write_transcript(segments: list[Segment], out_path: Path) -> None:
 
 def read_transcript(path: Path) -> list[Segment]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    return [
+    segments = [
         Segment(
             start=d["start"],
             end=d["end"],
@@ -112,3 +112,76 @@ def read_transcript(path: Path) -> list[Segment]:
         )
         for d in data
     ]
+    # Repair drift between `text` and `words[].word` — happens when a user
+    # or Claude Code manually corrects transcript.json typos (the fix
+    # lands on `text` but the word-level tokens keep the raw Whisper
+    # output). The chunker builds captions from `words`, so uncorrected
+    # tokens would leak the typo back into the rendered subtitle. When
+    # we detect the mismatch we rebuild `words` from `text` by evenly
+    # redistributing the timestamps across the corrected characters —
+    # emphasis word-matching still works since it operates on the
+    # concatenated form.
+    for seg in segments:
+        if not seg.words:
+            continue
+        joined = "".join((w.get("word") or "") for w in seg.words)
+        if joined == seg.text:
+            continue
+        _rebuild_words_from_text(seg)
+    return segments
+
+
+def _rebuild_words_from_text(seg: Segment) -> None:
+    """Redistribute `seg.text` across the existing word timestamps.
+
+    Used when downstream code (or a human) has corrected `seg.text` but
+    left `seg.words` untouched. We keep the first/last timestamps intact
+    and split the corrected text into N substrings of proportional
+    length so the chunker still sees per-word timing. Colours picked by
+    text-match will land correctly since matching happens on the
+    concatenated form.
+    """
+    text = seg.text
+    if not text:
+        seg.words = []
+        return
+    words = seg.words or []
+    n_slots = max(1, len(words))
+
+    # Distribute characters across n_slots pieces as evenly as possible.
+    n_chars = len(text)
+    piece_lens: list[int] = []
+    base, rem = divmod(n_chars, n_slots)
+    for i in range(n_slots):
+        piece_lens.append(base + (1 if i < rem else 0))
+
+    # Preserve original per-slot timestamps if they exist, otherwise
+    # linear-interpolate between seg.start / seg.end.
+    def _slot_time(i: int) -> tuple[float, float]:
+        if i < len(words) and words[i].get("start") is not None:
+            start = float(words[i]["start"])
+        else:
+            start = seg.start + (i / n_slots) * (seg.end - seg.start)
+        if i < len(words) and words[i].get("end") is not None:
+            end = float(words[i]["end"])
+        else:
+            end = seg.start + ((i + 1) / n_slots) * (seg.end - seg.start)
+        return start, end
+
+    new_words: list[dict] = []
+    cursor = 0
+    for i, pl in enumerate(piece_lens):
+        if pl == 0:
+            continue
+        chunk = text[cursor : cursor + pl]
+        cursor += pl
+        s, e = _slot_time(i)
+        new_words.append(
+            {
+                "start": s,
+                "end": e,
+                "word": chunk,
+                "probability": 1.0,
+            }
+        )
+    seg.words = new_words

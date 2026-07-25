@@ -1,82 +1,95 @@
-# video-style-kit
+# video-style-kit — `/video-create` Skill
 
-> Claude Code から自然言語で操作できる、透明で再現可能な日本語動画編集スキル。
-
-OpusClip / Vizard / CapCut のような SaaS ではなく、**ローカルで動き、編集判断が `edit_plan.json` で確認できる** ことを優先しています。
+> 日本語ナレーション音声を、ベレー帽アザラシのアバター付き解説動画に変換する Claude Code Skill。
+> **Anthropic API キー不要** — editorial は Claude Code の中で完結します。
 
 ## 30 秒インストール
 
 ```bash
-git clone https://github.com/taichi-tac/video-style-kit.git
-cd video-style-kit
+git clone https://github.com/taichi-tac/AutoDoga.git ~/AutoDoga
+cd ~/AutoDoga/video-style-kit
 bash install.sh
 ```
 
-## 最小実行例
+セットアップ後、**Claude Code を一度再起動**してから：
+
+```
+/video-create ~/Downloads/narration.mp3
+```
+
+## 事前に必要なもの
+
+| 必須 | 内容 | 入手方法 |
+|---|---|---|
+| Claude Code | 実行環境 | https://claude.com/claude-code |
+| Python 3.11+ | venv 構築 | `brew install python@3.11` |
+| ffmpeg | 動画合成 | `brew install ffmpeg`（install.sh が自動で入れる） |
+| Node 22+ | HyperFrames | `brew install node` |
+
+**API キーは不要** — editorial 工程は Claude Code 自身が担当します。
+
+## 何が起きるか
+
+```
+入力: narration.mp3
+  ↓ [Whisper / kotoba-whisper] 日本語文字起こし → transcript.json
+  ↓ [Claude Code agent] editorial（scene_track / emphasis / avatar_hints 決定）→ edit_plan.json
+  ↓ [HyperFrames] HTML テンプレ → Headless Chrome → ffmpeg
+出力: out/output.mp4 （1920×1080 / 30fps、アバター付き解説動画）
+```
+
+3 分のナレーションで約 3 分のレンダリング時間（M2 MacBook Air 16GB）。
+
+## アバター
+
+`avatar/parts_v3/` に同梱済み（再書き出し不要）：
+- ベレー帽アザラシキャラクター
+- 体は静止 1 枚、頭は scene 境界で表情切替、目だけ 4.6 秒周期でまばたき
+- 目レイヤー分離設計（`*_head.png` + `eyes_open.png` + `eyes_closed.png`）
+
+別キャラ：
 
 ```bash
-python -m video_style_kit run ~/Videos/lecture.mp4 \
-    --preset business-explainer \
-    --output ./out/
+~/AutoDoga/video-style-kit/bin/vsk video input.mp3 \
+    --avatar ~/path/to/your_avatar_dir \
+    --transcript out/transcript.json \
+    --plan out/edit_plan.json \
+    --output ./out
 ```
 
-出力：
-- `out/output.mp4` — 編集済み本編
-- `out/shorts/short_01.mp4`〜`short_03.mp4` — ショート候補
-- `out/edit_plan.json` — 編集計画（人間が編集して再レンダリング可）
+## 手動実行（Skill 経由でなく直接）
 
-## Claude Code から使う
-
-```
-> ~/Videos/lecture.mp4 をビジネス解説プリセットで編集して
-```
-
-詳細は `SKILL.md`。
-
-## Claude editorial（任意）
-
-`ANTHROPIC_API_KEY` を設定すると、editorial pass が Claude (Opus 4.7) に切り替わり、
-強調語選び・セクション分割・ショート候補選定の質が上がります。
+3 ステップで実行：
 
 ```bash
-video-style-kit setup        # 対話的にキーを ~/.zshrc に保存（chmod 600）
-video-style-kit doctor       # 状態確認
+# Step 1: Whisper（API キー不要）
+bin/vsk transcribe input.mp3 -o out/transcript.json
+
+# Step 2: 人間 or Claude が out/edit_plan.json を作る
+# （SKILL.md の Step 2 スキーマ参照）
+
+# Step 3: レンダリング（API キー不要）
+bin/vsk video input.mp3 \
+    --transcript out/transcript.json \
+    --plan out/edit_plan.json \
+    --output ./out
 ```
 
-キーがない場合は **rule-based heuristic で必ず動きます**。fallback 設計なのでスキル
-配布先のユーザーが自分のキーを持っていなくてもパイプラインは止まりません。
+## トラブルシュート
 
-## 特徴
+```bash
+bin/vsk doctor    # 依存チェック
+```
 
-| 特徴 | このスキル | OpusClip / Vizard / CapCut |
-|------|-----------|---------------------------|
-| 編集判断の可視化 | ✅ JSON で全記録 | ❌ ブラックボックス |
-| ローカル動作 | ✅ クラウド送信なし | ❌ アップロード必須 |
-| Git 管理 | ✅ プリセットも `edit_plan` も Git | ❌ |
-| 価格 | 無料 OSS | 月額課金 |
-| 日本語特化 | ✅ kotoba-whisper, 源ノ角ゴシック | △ 多言語汎用 |
-| 完全自動度 | △ 人間確認前提 | ✅ ワンクリック |
-
-## 開発状況
-
-このリポジトリは MVP（M1）段階です。
-
-**M1 完了**:
-- 文字起こし（faster-whisper / kotoba-whisper-v2.0）
-- 無音カット（auto-editor）
-- Claude API による編集判断 JSON 生成
-- ASS 字幕焼き込み（libass + 源ノ角ゴシック）
-- ffmpeg 合成（SE + BGM + sidechaincompress + loudnorm -14 LUFS）
-- 60 秒ショート候補 3 本生成
-- business-explainer プリセット
-
-**ロードマップ**:
-- M2: 教育・ゲーム・料理・ポッドキャスト プリセット追加
-- M3: Style Extraction Assistant（参考動画からプリセット候補抽出）
-- M4: Remotion 統合（高品質キネティックタイポグラフィ）
-- M5: FCPXML / Premiere XML 出力
+| エラー | 原因 | 対処 |
+|---|---|---|
+| `vsk: command not found` | Skill 未登録 | `bash install.sh` を再実行 |
+| `node not found` | Node 未インストール | `brew install node` |
+| `ffmpeg not found` | ffmpeg 未インストール | `brew install ffmpeg` |
+| まばたきしない | parts_v3 未バンドル | `ls avatar/parts_v3/eyes_*.png` で確認 |
 
 ## ライセンス
 
-スキル本体: **MIT**
-同梱素材は `credits.txt` を参照。
+- スキル本体: **MIT**
+- アバター画像: 社内利用のみ
+- 詳細は `credits.txt` 参照

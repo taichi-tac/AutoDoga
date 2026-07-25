@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# vsk — single-command wrapper around video-style-kit.
+#
+# Hides the Python venv activation + Node setup so end users (社員) can
+# just run `vsk video input.mp3 --avatar ~/avatars/seal`.
+# Resolves itself via $TAISUN_VSK_HOME or the symlink target so it can be
+# dropped anywhere on $PATH.
+
+set -euo pipefail
+
+# Locate the project directory: prefer env var, else walk back from $0.
+if [[ -n "${TAISUN_VSK_HOME:-}" ]] && [[ -d "$TAISUN_VSK_HOME" ]]; then
+    ROOT="$TAISUN_VSK_HOME"
+else
+    SELF="${BASH_SOURCE[0]}"
+    # Follow symlinks
+    while [[ -L "$SELF" ]]; do
+        SELF="$(readlink "$SELF")"
+    done
+    ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
+fi
+
+VENV="$ROOT/.venv"
+if [[ ! -x "$VENV/bin/video-style-kit" ]]; then
+    echo "vsk: video-style-kit CLI not found at $VENV/bin/video-style-kit" >&2
+    echo "     run: cd $ROOT && bash install.sh" >&2
+    exit 1
+fi
+
+# Ensure Node (for HyperFrames). We don't activate any specific Node manager;
+# we just require `node` to be resolvable on PATH for the `video` subcommand.
+if [[ "${1:-}" == "video" ]] && ! command -v node >/dev/null 2>&1; then
+    echo "vsk: 'node' not found in PATH. Install Node 22+ first (brew install node)." >&2
+    exit 1
+fi
+
+# Load user-level env from ~/.zshrc so API keys (ANTHROPIC_API_KEY,
+# PEXELS_API_KEY) propagate to the child process without each user having
+# to source it manually.
+if [[ -z "${ANTHROPIC_API_KEY:-}" ]] || [[ -z "${PEXELS_API_KEY:-}" ]]; then
+    set +e
+    # shellcheck disable=SC1090
+    [[ -f "$HOME/.zshrc" ]] && eval "$(awk '/^export (ANTHROPIC|PEXELS)_API_KEY=/' "$HOME/.zshrc")" || true
+    set -e
+fi
+
+exec "$VENV/bin/video-style-kit" "$@"

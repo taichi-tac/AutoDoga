@@ -1,0 +1,1275 @@
+{# HyperFrames composition template.
+   Renders a deterministic timeline from a RenderSpec — no LLM-generated
+   markup. Time-based clip visibility uses data-start / data-duration on
+   each block; the HyperFrames runtime drives in/out automatically. GSAP
+   is reserved for sub-clip animations (text scale-in, number counters,
+   slide reveals). #}
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+<style>
+/* Heavy Japanese display gothic — Noto Sans JP Black (900) — fetched from
+   the @fontsource self-hosted Google Fonts mirror so the headless render
+   sees the exact files without going through the GoogleFonts CSS API. */
+@font-face{
+  font-family:'Noto Sans JP';font-style:normal;font-weight:500;font-display:block;
+  src:url('https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-jp@5.0.0/files/noto-sans-jp-japanese-500-normal.woff2') format('woff2');
+}
+@font-face{
+  font-family:'Noto Sans JP';font-style:normal;font-weight:700;font-display:block;
+  src:url('https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-jp@5.0.0/files/noto-sans-jp-japanese-700-normal.woff2') format('woff2');
+}
+@font-face{
+  font-family:'Noto Sans JP';font-style:normal;font-weight:900;font-display:block;
+  src:url('https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-jp@5.0.0/files/noto-sans-jp-japanese-900-normal.woff2') format('woff2');
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{
+  margin:0;
+  width:{{ width }}px;
+  height:{{ height }}px;
+  overflow:hidden;
+  {% if avatar_background_src %}
+  background-color:#f5efe6;
+  background-image:url("{{ avatar_background_src }}");
+  background-size:cover;
+  background-position:center;
+  background-repeat:no-repeat;
+  {% else %}
+  background:{{ background_color }};
+  {% endif %}
+  font-family:'Noto Sans JP',"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
+  font-weight:700;
+  color:#1a1d33;
+}
+
+/* shared utility */
+.fill{position:absolute;inset:0}
+.center{display:flex;align-items:center;justify-content:center}
+.col{display:flex;flex-direction:column}
+
+/* B-roll scene overlay (used only when a scene-specific video/image arrives) */
+.bg-solid{background:transparent}
+.bg-video{object-fit:cover;width:100%;height:100%}
+.bg-overlay{background:linear-gradient(180deg,rgba(0,0,0,0.08) 0%,rgba(0,0,0,0.32) 80%,rgba(0,0,0,0.45) 100%)}
+
+/* Whiteboard: a STANDALONE transparent-background asset composited at a
+   FIXED rectangle (never derived from the source image's own content),
+   so its on-screen position/size is exact regardless of what the image
+   model drew inside the PNG. Rectangle matches the `.slide` zone's
+   assumed board (x=40..1210, y=65..885 of a 1920×1080 canvas) with
+   margin for the board's own border/shadow. Stretch-fits via explicit
+   width/height rather than object-fit — the generation prompt asks for
+   a ~1536×1024 canvas (ratio 1.5) close to this box's ratio (~1.43),
+   so the stretch is a few percent and imperceptible on a soft border. */
+.whiteboard-image{
+  position:absolute;
+  left:{{ (width * 0.020833) | int }}px;
+  top:{{ (height * 0.060185) | int }}px;
+  width:{{ (width * 0.609375) | int }}px;
+  height:{{ (height * 0.759259) | int }}px;
+  pointer-events:none;
+}
+
+/* Plain wrapper around `.avatar-pedestal` + `.avatar-slot` so a human-
+   dragged position offset (see `avatar_dx`/`avatar_dy`) can move both
+   together via one CSS transform. Must be pinned to the FULL frame:
+   applying any `transform` to an element — even one that's otherwise
+   `position:static` — makes it the containing block for `position:
+   absolute` descendants per the CSS spec, and `.avatar-pedestal`/
+   `.avatar-slot`'s `right`/`bottom` px offsets are written assuming
+   that containing block is the whole canvas. Without this rule the
+   wrapper would collapse to 0×0 (it has no in-flow content of its own)
+   the moment a transform is applied, silently repositioning the
+   avatar to the wrong spot instead of just nudging it.  */
+.avatar-anchor{
+  position:absolute;
+  inset:0;
+}
+
+/* Soft circular pedestal under the avatar — sand-coloured drop shadow on
+   the rug to subtly anchor the character against the painted floor. */
+.avatar-pedestal{
+  position:absolute;
+  right:{{ (height * -0.24) | int }}px;
+  bottom:0px;
+  width:{{ (height * 1.0) | int }}px;
+  height:{{ (height * 0.06) | int }}px;
+  pointer-events:none;
+  z-index:0;
+  background:radial-gradient(ellipse 42% 50% at 50% 50%, rgba(40,30,20,0.30) 0%, rgba(40,30,20,0.10) 55%, transparent 80%);
+  filter:blur(14px);
+}
+
+/* ── Avatar slot: head + body separation ─────────────────────────
+   When the manifest ships split head/body PNGs (each in its own 1024×1024
+   canvas with transparent regions for the other half), we stack them
+   directly. The body PNG has no head, so head rotation can never reveal
+   a seam. The head PNG has no body, so the body's anchored position is
+   safe from head motion.
+
+   When the manifest ships single full-body PNGs we fall back to the
+   clip-path mode that was here before. Both modes coexist via the
+   `avatar_split_mode` template flag.
+
+   Slot is square so 1024×1024 sources fill it edge-to-edge.
+
+   `drop-shadow` filters give the all-black character a soft cream rim
+   light plus a grounded floor shadow against the dark background. */
+.avatar-slot{
+  position:absolute;
+  right:{{ (height * -0.18) | int }}px;
+  bottom:{{ (height * -0.05) | int }}px;
+  width:{{ (height * 0.948) | int }}px;
+  height:{{ (height * 0.948) | int }}px;
+  pointer-events:none;
+  /* Soft warm rim + grounded shadow tuned for the light mint room bg. */
+  filter:
+    drop-shadow(0 6px 10px rgba(30,20,10,0.18))
+    drop-shadow(0 14px 26px rgba(30,20,10,0.22));
+  z-index:1;
+}
+.avatar-slot img{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  display:block;
+  will-change:transform,opacity;
+}
+
+{% if avatar_split_mode %}
+/* Split-mode: separate head and body PNGs.
+   parts_v2 set: each PNG carries the FULL character silhouette plus its
+   own details. We restore the natural stacking (head IN FRONT, body
+   BEHIND) and use clip-path to chop off each layer's unnecessary
+   silhouette so they don't paint over each other's details:
+     - head:  keep top 55% only (head + beret + chin), clip bottom
+     - body:  keep bottom 80% only (chest + bow tie + feet), clip top
+   The clip lines overlap by ~35% around the neck so the join is
+   always covered no matter the keyframe phase. */
+/* Measured from parts_v2:
+   - head face/beret: canvas y=130..600
+   - head silhouette tail (covers body!): canvas y=600..880
+   - body bow tie: canvas y=301..413, peak y=338
+   - body bottom (feet): canvas y=850
+   We MUST clip the head's lower silhouette (canvas y>600) or it paints
+   over the bow tie no matter the translate. translateY then aligns:
+   head pushed up so face sits above the bow tie, body pushed down so
+   chest sits below the chin. Head stays z-index 2 (in front). */
+/* parts_v2 — E3 settings derived from the approved static PIL test.
+   Slot is sized 1024×1024 (height×0.948) so img scales 1:1 with the
+   source PNG. The static PIL composition pasted body at (0,176) and
+   a 0.65-scaled head at (170,-100); to reproduce in CSS with
+   transform-origin at element CENTER we need translateY = -100 - 320
+   = -279 (the 320 comes from the centre-scale offset: (1024-665)/2=180,
+   plus the natural content shift). Animation keyframes bake the
+   placement+scale so the animation doesn't undo it. */
+/* Simplified avatar (split mode):
+   - body is rendered ONCE, fully static (no scaling, no breathing).
+   - head swaps at scene boundaries and sways on `head-motion`.
+   - blink overlay is on top of the head and inherits the same sway.
+   Static placements match the approved PIL composite (body at +176,
+   head scaled 0.65 with translate (-9, -279) so the face lands above
+   the bow tie). */
+{% if avatar_canvas_mode == 'v4_full_canvas' %}
+/* parts_v4: the character art is drawn into the 1024×1024 canvas at
+   its final position — head at the top, body at the bottom, eyes and
+   mouth aligned to their target spots. So the CSS just fills the
+   slot with each layer; no translate, no scale, only the head-sway
+   rotation for liveliness. */
+.avatar-body{
+  z-index:1;
+  transform-origin:50% 50%;
+}
+.avatar-head-group{
+  position:absolute;
+  inset:0;
+  z-index:2;
+  /* v4 head content sits at canvas rows 9–459 (center ~y=234, or ~23%
+     of the 1024-tall group). Pivot AT the head's own center so the
+     rotation is truly "in place" — a head-tilt, not a pendulum swing
+     from below. Anything higher than ~35% gives visible sideways
+     drift because the pivot ends up below the head silhouette. */
+  transform-origin:50% 25%;
+  animation:head-motion-v4 3.6s ease-in-out infinite;
+}
+.avatar-head-group img{
+  position:absolute;inset:0;
+  width:100%;height:100%;
+  object-fit:contain;display:block;
+}
+.avatar-head{z-index:2}
+.avatar-eyes-open{z-index:3;animation:eyes-open-blink 4.6s ease-in-out infinite;}
+.avatar-eyes-closed{z-index:4;opacity:0;animation:eyes-closed-blink 4.6s ease-in-out infinite;}
+@keyframes head-motion-v4{
+  /* Rotation ±10° combined with a subtle up-down bob (~8px). The head
+     rises as it changes direction and settles at each extreme, so the
+     motion reads as an "alive breathing sway" rather than flat rotation. */
+  0%,100%{transform:translateY(0)      rotate(-10deg)}
+  25%    {transform:translateY(-8px)   rotate(-4deg)}
+  50%    {transform:translateY(0)      rotate(10deg)}
+  75%    {transform:translateY(-8px)   rotate(4deg)}
+}
+{% else %}
+.avatar-body{
+  z-index:1;
+  transform-origin:50% 50%;
+  transform:translateY(176px);
+}
+{% endif %}
+{% if avatar_canvas_mode != 'v4_full_canvas' %}
+/* Shared sway wrapper for parts_v3 head + eye sprites. All children
+   inherit the same head-motion phase so blink overlay always lines up
+   with the underlying head's eye sockets. */
+.avatar-head-group{
+  position:absolute;
+  inset:0;
+  z-index:2;
+  transform-origin:50% 50%;
+  animation:head-motion 3.6s ease-in-out infinite;
+}
+.avatar-head-group img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;}
+.avatar-head{
+  z-index:2;
+  transform-origin:50% 50%;
+  /* No animation here — the parent group sways. */
+}
+.avatar-blink-head{
+  /* Show ONLY the eye band of the blink head so the main head's
+     silhouette stays intact — the artist drew slightly different head
+     proportions in blink_head vs the normal heads, and swapping the
+     whole image makes the head visually "resize" each blink. The
+     measured eye region for parts_v2 is y≈260..320, x≈227..755 in
+     the 1024-canvas; we add a small margin and clip away the rest. */
+  /* Eye-only sprite: transparent everywhere except a small feathered
+     patch covering the eye region with the closed-eye face pixels
+     from blink_head. No clip-path needed — the PNG itself carries
+     the alpha mask. Static placement so the patch lands exactly on
+     the rest-pose eye area; the head sways ±3.5° but the brief blink
+     (~200ms) tolerates a few pixels of drift. */
+  z-index:3;
+  transform-origin:50% 50%;
+  transform:translate(-9px, -279px) scale(0.65);
+  opacity:0;
+  animation:avatar-blink 4.6s ease-in-out infinite;
+}
+.avatar-blink-body{
+  /* Hidden — body never blinks separately; the blink overlay only
+     needs the head's eyes closed. */
+  display:none;
+}
+/* Layered eye sprites (parts_v3). The head_no_eyes image always shows;
+   the open-eye sprite rides on top at full opacity. During the blink
+   window the open-eye sprite fades out and the closed-eye sprite fades
+   in, so the silhouette stays byte-identical to the rest of the head. */
+.avatar-eyes-open{
+  z-index:3;
+  /* Sway inherited from parent group; only opacity flashes. */
+  animation:eyes-open-blink 4.6s ease-in-out infinite;
+}
+.avatar-eyes-closed{
+  z-index:4;
+  opacity:0;
+  animation:eyes-closed-blink 4.6s ease-in-out infinite;
+}
+{% endif %}
+/* Mouth sprites (parts_v4).
+   - SILENCE windows → .mouth-rest-slot renders mouth_closed only.
+   - TALK windows → .mouth-talk-slot renders BOTH mouths that
+     alternate via inverse flap animations. mouth_closed is behind
+     (opacity 1 on OFF frames), mouth_open is in front (opacity 1
+     on ON frames). Together they guarantee some mouth is visible
+     at every frame — no blink-off gap where the mouth vanishes. */
+.mouth-rest-slot{z-index:5}
+.mouth-rest-slot .avatar-mouth-closed,
+.mouth-talk-slot .avatar-mouth-closed-in-talk{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  display:block;
+}
+.mouth-talk-slot .avatar-mouth-closed-in-talk{
+  z-index:5;
+  animation:mouth-flap-inverse 0.24s steps(2, jump-none) infinite;
+}
+@keyframes mouth-flap-inverse{
+  0%,49%{opacity:1}
+  50%,100%{opacity:0}
+}
+/* Talk-slot lives inside `.avatar-head-group`, so it already inherits
+   the head's sway. The nested mouth_open img needs its own positioning
+   because the `.avatar-head-group img` rule only reaches direct
+   children — a nested `<img>` inside the slot div gets nothing. */
+.mouth-talk-slot{z-index:6}
+.mouth-talk-slot .avatar-mouth-open{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  display:block;
+  opacity:0;
+  animation:mouth-flap 0.24s steps(2, jump-none) infinite;
+}
+@keyframes mouth-flap{
+  0%,49%{opacity:0}
+  50%,100%{opacity:1}
+}
+{% else %}
+/* Single-image fallback: clip top 53% as head, bottom 47% as body. */
+.avatar-body{
+  z-index:1;
+  clip-path:inset(53% 0 0 0);
+  animation:body-breath 3.8s ease-in-out infinite;
+  transform-origin:50% 100%;
+}
+.avatar-head{
+  z-index:2;
+  clip-path:inset(0 0 47% 0);
+  transform-origin:50% 53%;
+  animation:head-motion 6.4s ease-in-out infinite;
+}
+.avatar-blink-head{
+  z-index:3;
+  clip-path:inset(0 0 47% 0);
+  transform-origin:50% 53%;
+  opacity:0;
+  animation:avatar-blink 4.6s ease-in-out infinite, head-motion 6.4s ease-in-out infinite;
+}
+{% endif %}
+
+/* Head sway: wider rotation for a livelier "頭を大きく振る" feel. Kept
+   the same static placement (scale 0.65, translate -9, -279) so the
+   PIL-matched anchor still holds; only the rotate() values were
+   widened from ±3.5° to ±8° with proportional in-between steps. */
+@keyframes head-motion{
+  0%,100%  {transform:translate(-9px,  -279px) rotate(-8deg) scale(0.65)}
+  16%      {transform:translate(-11px, -282px) rotate(-3deg) scale(0.65)}
+  33%      {transform:translate(-12px, -276px) rotate(4.5deg) scale(0.65)}
+  50%      {transform:translate(-9px,  -279px) rotate(8deg)  scale(0.65)}
+  66%      {transform:translate(-6px,  -276px) rotate(4.5deg) scale(0.65)}
+  83%      {transform:translate(-7px,  -282px) rotate(-3deg) scale(0.65)}
+}
+/* Single-image fallback only (unused in split mode now). */
+@keyframes body-breath{
+  0%,100% {transform:translateY(176px) scale(1)}
+  50%     {transform:translateY(176px) scale(1.012)}
+}
+@keyframes avatar-blink{
+  0%,93%,100%{opacity:0}
+  94%,96%{opacity:1}
+}
+/* Eye-swap blinks for parts_v3 layered set. Open is on by default and
+   blinks off briefly; closed is off by default and blinks on. They are
+   inverse so the eye region is always covered by exactly one sprite. */
+@keyframes eyes-open-blink{
+  0%,93%,100%{opacity:1}
+  94%,96%{opacity:0}
+}
+@keyframes eyes-closed-blink{
+  0%,93%,100%{opacity:0}
+  94%,96%{opacity:1}
+}
+
+/* ── Slide zone — sized to fit comfortably inside the painted
+   whiteboard frame. The frame border is ~30px thick and starts
+   another ~30px in from the room background's edge, so we pad an
+   additional ~80px so slide content has clear breathing room from
+   every side of the painted frame. */
+.slide{
+  position:absolute;
+  left:{{ (height * 0.09) | int }}px;
+  top:{{ (height * 0.12) | int }}px;
+  right:{{ (height * 0.72) | int }}px;
+  bottom:{{ (height * 0.18) | int }}px;
+  color:#1a1d33;
+  text-shadow:0 1px 0 rgba(255,255,255,0.55);
+  display:flex;
+  flex-direction:column;
+  /* Default to vertical centring so a single-block message (title,
+     number, diagram) sits in the middle of the whiteboard instead of
+     hugging the top. Bullet lists override back to flex-start below. */
+  justify-content:center;
+  align-items:center;
+  text-align:center;
+}
+.slide.layout-A{display:none}
+.slide.layout-B{
+  /* title hero — centred both axes inside the whiteboard */
+  left:{{ (height * 0.10) | int }}px;
+  top:{{ (height * 0.16) | int }}px;
+  right:{{ (height * 0.72) | int }}px;
+  bottom:{{ (height * 0.22) | int }}px;
+}
+.slide.layout-D{
+  bottom:{{ (height * 0.14) | int }}px;
+}
+/* Bullet lists read best top-anchored so the heading and items scan
+   naturally as one column. Cross-axis is CENTER (not stretch) so the
+   whole bullet block sits at the whiteboard's horizontal centre even
+   when the natural column width is much less than the slot width.
+   Text stays left-aligned inside each item so numbers/labels line up
+   cleanly under the heading. */
+.slide.slide-bullet{
+  justify-content:flex-start;
+  align-items:center;
+  text-align:left;
+}
+/* Force heading and list to the SAME natural width so they line up
+   left-edge under a shared centred axis. Without this the heading
+   would be its natural width and the ol would be a different width,
+   giving the block a ragged left edge. */
+.slide.slide-bullet .bullet-heading,
+.slide.slide-bullet ol{
+  align-self:center;
+  width:max-content;
+  max-width:100%;
+}
+
+/* Base h1: fits ~6 CJK chars per line at max size.
+   Tiered shrink below kicks in EARLIER than the visual look might suggest
+   because bold-900 CJK at 156px is ~130px per glyph. In the .slide box
+   (~1045px useful width) a 9-char single line overflows unless we drop
+   to at most 124px. Thresholds tuned so ANY single line ≤ ~13 CJK chars
+   auto-fits without the caller having to hand-wrap. */
+.slide h1{font-size:clamp(96px, 12vw, 156px);font-weight:900;letter-spacing:-1px;line-height:1.16;color:#1a1d33;text-shadow:0 2px 0 rgba(255,255,255,0.7),0 0 18px rgba(255,255,255,0.6);word-break:keep-all;overflow-wrap:normal;text-wrap:nowrap;display:flex;flex-direction:column;align-items:center;gap:0;max-width:100%;animation:slide-fade-in 0.6s cubic-bezier(0.2,0.8,0.3,1) backwards}
+.slide h1 .title-line{display:block;white-space:nowrap;max-width:100%}
+.slide h1.long{font-size:clamp(76px, 9.6vw, 124px)}
+.slide h1.xlong{font-size:clamp(60px, 7.6vw, 100px)}
+.slide h1.xxlong{font-size:clamp(44px, 5.6vw, 76px)}
+/* Pill-style title: each line becomes a rounded rectangle chip like
+   the reference channel's headline treatment. Enable with
+   slide.data.pill = true (or "pink" / "purple" for palette). */
+.slide h1.pill-pink .title-line,
+.slide h1.pill-purple .title-line{
+  padding:14px 32px;
+  border-radius:32px;
+  margin:8px 0;
+  box-shadow:0 4px 0 rgba(0,0,0,0.10);
+}
+.slide h1.pill-pink .title-line{background:#fbd6de;border:3px solid #f6a2b8}
+.slide h1.pill-purple .title-line{background:#c9c1e6;border:3px solid #8f7fd1}
+.slide h2{font-size:clamp(56px, 6.4vw, 84px);font-weight:700;color:#d6526b;margin-top:32px;line-height:1.2;text-shadow:0 1px 0 rgba(255,255,255,0.6);animation:slide-fade-in 0.6s cubic-bezier(0.2,0.8,0.3,1) 0.25s backwards}
+.slide .bullet-heading{font-size:64px;font-weight:800;color:#1a1d33;margin-top:0;margin-bottom:42px;line-height:1.15;letter-spacing:-1px;animation:slide-fade-in 0.5s cubic-bezier(0.2,0.8,0.3,1) backwards}
+.slide .number{font-size:clamp(140px, 22vw, 300px);font-weight:900;color:#d6526b;line-height:1;white-space:nowrap;max-width:100%;font-feature-settings:"tnum" 1;text-shadow:0 3px 0 rgba(255,255,255,0.7),0 0 24px rgba(255,255,255,0.7);animation:number-pop 0.85s cubic-bezier(0.25,1.7,0.5,1) backwards;transform-origin:50% 60%}
+.slide .number.long{font-size:clamp(120px, 18vw, 240px)}
+.slide .number.xlong{font-size:clamp(96px, 14vw, 180px)}
+.slide .number-caption{font-size:56px;font-weight:700;margin-top:28px;color:#1a1d33;animation:slide-fade-in 0.5s ease-out 0.5s backwards}
+.slide ol{list-style:none;counter-reset:item;font-size:56px;line-height:1.45;color:#1a1d33}
+.slide ol li{counter-increment:item;padding-left:96px;position:relative;margin-bottom:28px;animation:bullet-in 0.55s cubic-bezier(0.2,0.85,0.3,1) backwards;transition:color 0.3s}
+/* Current-item highlight (reference channel pattern): the item being
+   spoken about turns pink; the ::before number badge also switches
+   from the muted red circle to a stronger pink. GSAP toggles this
+   class based on `highlight_ats`. */
+.slide ol li.current{color:#e91e63}
+.slide ol li.current::before{background:#e91e63}
+.slide ol li:nth-child(1){animation-delay:0.15s}
+.slide ol li:nth-child(2){animation-delay:0.45s}
+.slide ol li:nth-child(3){animation-delay:0.75s}
+.slide ol li:nth-child(4){animation-delay:1.05s}
+.slide ol li:nth-child(5){animation-delay:1.35s}
+.slide blockquote{animation:slide-fade-in 0.6s cubic-bezier(0.2,0.8,0.3,1) backwards}
+
+/* Elements tagged with data-reveal-at start hidden; a GSAP tween on the
+   main timeline fades them in at that absolute video time. Override the
+   default CSS entrance animation so the two systems don't fight. */
+.slide .reveal-hidden{
+  opacity:0;
+  transform:translateY(22px);
+  animation:none;
+}
+/* Slide entrance keyframes */
+@keyframes slide-fade-in{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+@keyframes number-pop{
+  0%{opacity:0;transform:scale(0.35)}
+  55%{opacity:1;transform:scale(1.12)}
+  80%{transform:scale(0.97)}
+  100%{transform:scale(1)}
+}
+@keyframes bullet-in{from{opacity:0;transform:translateX(-32px) scale(0.97)}to{opacity:1;transform:translateX(0) scale(1)}}
+.slide ol li::before{content:counter(item);position:absolute;left:0;top:0;width:78px;height:78px;border-radius:50%;background:#d6526b;color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:44px;box-shadow:0 4px 8px rgba(0,0,0,0.18)}
+.slide blockquote{font-size:76px;font-weight:700;line-height:1.4;border-left:10px solid #d6526b;padding-left:40px;font-style:italic;color:#1a1d33}
+.slide blockquote cite{display:block;margin-top:32px;font-size:36px;color:#666;font-style:normal;font-weight:400}
+
+/* diagram schemas */
+.diagram-3step{display:flex;gap:32px;justify-content:space-between;align-items:center}
+.diagram-3step .step{flex:1;background:rgba(255,232,0,0.12);border:3px solid #FFE800;border-radius:32px;padding:48px 32px;text-align:center;font-size:42px;font-weight:700}
+.diagram-3step .arrow{font-size:64px;color:#FFE800}
+/* Compare layout — reference-channel Before/After pattern:
+     PINK PILL (before)
+        ↓  (gradient arrow)
+     PURPLE PILL (after)
+   The two pills use rounded rectangle backgrounds so each idea is a
+   visually contained block, and the arrow between them signals a
+   transformation from left/before to right/after. */
+.diagram-compare{
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:center;
+  width:100%;
+  gap:clamp(20px, 2.6vh, 44px);
+}
+.diagram-compare .pill{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:clamp(20px, 2.8vh, 48px) clamp(28px, 3.2vw, 56px);
+  border-radius:36px;
+  font-weight:900;
+  font-size:clamp(56px, 7.6vw, 108px);
+  letter-spacing:-1px;
+  line-height:1.1;
+  text-align:center;
+  max-width:100%;
+  white-space:nowrap;
+  box-shadow:0 6px 0 rgba(0,0,0,0.08);
+}
+.diagram-compare .pill.long{font-size:clamp(44px, 6vw, 84px)}
+.diagram-compare .pill.xlong{font-size:clamp(36px, 4.8vw, 68px)}
+.diagram-compare .pill-before{
+  background:#fbd6de;         /* soft pink — the "problem" side */
+  color:#1a1d33;
+  border:3px solid #f6a2b8;
+}
+.diagram-compare .pill-after{
+  background:#c9c1e6;         /* soft lavender — the "solution" side */
+  color:#1a1d33;
+  border:3px solid #8f7fd1;
+}
+.diagram-compare .arrow-down{
+  font-size:clamp(48px, 5.6vw, 88px);
+  line-height:1;
+  color:transparent;
+  background:linear-gradient(180deg,#f6a2b8 0%,#8f7fd1 100%);
+  -webkit-background-clip:text;
+  background-clip:text;
+  filter:drop-shadow(0 3px 0 rgba(0,0,0,0.12));
+}
+.diagram-compare .col-block{
+  font-size:clamp(72px, 11vw, 132px);
+  font-weight:900;
+  color:#1a1d33;
+  letter-spacing:-2px;
+  line-height:1.05;
+  text-align:center;
+  white-space:nowrap;
+  max-width:100%;
+  text-shadow:0 3px 0 rgba(255,255,255,0.7),0 0 22px rgba(255,255,255,0.55);
+  animation:slide-fade-in 0.6s cubic-bezier(0.2,0.8,0.3,1) backwards;
+}
+.diagram-compare .col-block.long{font-size:clamp(56px, 8.4vw, 102px)}
+.diagram-compare .col-block.xlong{font-size:clamp(44px, 7vw, 84px)}
+.diagram-compare .col-block:last-child{animation-delay:0.4s}
+.diagram-compare .vs{
+  font-size:clamp(64px, 9vw, 112px);
+  font-weight:900;
+  color:#FFE800;
+  letter-spacing:2px;
+  white-space:nowrap;
+  text-shadow:0 4px 0 rgba(0,0,0,0.18),0 0 28px rgba(255,232,0,0.65);
+  animation:slide-fade-in 0.5s cubic-bezier(0.2,0.8,0.3,1) 0.2s backwards;
+}
+.diagram-pyramid{display:flex;flex-direction:column;gap:16px;align-items:center}
+.diagram-pyramid .layer{padding:24px;background:rgba(255,232,0,0.12);border:3px solid #FFE800;border-radius:16px;text-align:center;font-size:36px;font-weight:700}
+
+/* ── Overlay layer ─────────────────────────────────────────────
+   Free-floating pictograms/illustrations. `.overlay-slot` is a
+   full-viewport `.fill` clip element (HyperFrames handles the time
+   gating via data-start/data-duration). The `<img>` inside it is
+   absolutely positioned against the slot's edges. */
+.overlay-slot{pointer-events:none;z-index:11}
+/* ── Overlay group: image + caption pill packaged together so the
+   entry animation moves both. The image stack sits at the top of the
+   group; the caption is a big pill absolutely positioned to overlap
+   the LOWER third of the image so the label is unmissable. */
+.overlay-group{
+  position:absolute;
+  pointer-events:none;
+  display:block;
+  will-change:transform, opacity;
+}
+/* Constrain the illustration so it stays inside the whiteboard even
+   when the SVG has an unusual aspect ratio (portrait people etc). */
+.overlay-group .overlay-asset{
+  display:block;
+  width:100%;
+  height:auto;
+  max-height:{{ (height * 0.42) | int }}px;
+  object-fit:contain;
+  opacity:0;   /* GSAP entry-tween fades this in */
+  will-change:transform, opacity;
+}
+/* Caption pill — big, aggressive, superimposed over the bottom
+   quarter of the illustration so it reads as a stamp. Bright pink
+   background, thick pink border, black bold text.
+
+   max-width + white-space:normal (instead of nowrap) caps how far a
+   long caption can grow — without it, a long caption centers on the
+   overlay group and pushes past BOTH edges symmetrically, easily
+   overflowing the whiteboard's right border since the overlay group
+   itself can sit anywhere from ~x:12% to ~x:45% (see SKILL.md overlay
+   placement rules). Short captions still shrink-wrap to their natural
+   width; only outliers wrap to a second line instead of overflowing. */
+.overlay-group .overlay-caption{
+  position:absolute;
+  left:50%;
+  bottom:6%;
+  /* width:max-content (not auto) — with only `left` set (no `right`),
+     an auto-width absolutely-positioned box's shrink-to-fit available
+     width is bounded by the CONTAINING BLOCK (the overlay-group, whose
+     width is just the illustration's size%), not by max-width. That
+     silently caps a short caption's line width to roughly half the
+     illustration's width and wraps it far more than max-width alone
+     would suggest — max-content sizes to the text's natural width
+     first, THEN max-width clamps only if that's actually too wide. */
+  width:max-content;
+  transform:translateX(-50%);
+  transform-origin:50% 50%;
+  background:#fbd6de;
+  color:#1a1d33;
+  border:5px solid #f6a2b8;
+  border-radius:24px;
+  padding:16px 40px;
+  font-size:clamp(48px, 3.4vw, 72px);
+  font-weight:900;
+  line-height:1.25;
+  letter-spacing:0.5px;
+  white-space:normal;
+  max-width:34vw;
+  box-shadow:0 6px 0 rgba(0,0,0,0.12), 0 10px 24px rgba(0,0,0,0.14);
+  text-align:center;
+  opacity:0;  /* GSAP delays this in ~0.4s after the image */
+  will-change:transform, opacity;
+}
+/* ── Negation sting: giant red ❌ that pops in with a scale bounce
+   and a quick shake, sitting on top of everything (z-index 60). The
+   value has to beat overlay-slot (11), captions, avatars, and the
+   sections banner (~40); anything lower and the label sticker gets
+   partially hidden by an overlay caption pill that spawns at the
+   same moment. `isolation: isolate` seals the sting into its own
+   stacking context so nested transforms don't leak. */
+.negation-slot{pointer-events:none;z-index:60;isolation:isolate}
+.negation-label{z-index:60}
+.negation-mark{z-index:60}
+.negation-mark{
+  position:absolute;
+  pointer-events:none;
+  height:auto;
+  transform-origin:50% 50%;
+  filter:
+    drop-shadow(0 8px 18px rgba(180,20,20,0.55))
+    drop-shadow(0 0 4px rgba(255,255,255,0.9));
+  animation:negation-pop 0.35s cubic-bezier(0.2,1.9,0.35,1) backwards,
+            negation-shake 0.42s cubic-bezier(0.2,0.7,0.3,1) 0.35s backwards;
+}
+/* Labeled sting: icon on top, word pill below — stacked vertically
+   so the word STAYS READABLE even when the icon is opaque (⭕ ring,
+   💡 lightbulb). Border colour is set per-kind via inline style. */
+.negation-label{
+  position:absolute;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  transform-origin:50% 50%;
+  animation:negation-pop 0.35s cubic-bezier(0.2,1.9,0.35,1) backwards,
+            negation-shake 0.42s cubic-bezier(0.2,0.7,0.3,1) 0.35s backwards;
+}
+.negation-label-text{
+  display:inline-block;
+  font-size:clamp(40px, 3.2vw, 60px);
+  font-weight:900;
+  color:#1a1d33;
+  letter-spacing:-1px;
+  white-space:nowrap;
+  line-height:1;
+  padding:14px 26px;
+  border-radius:16px;
+  background:#ffffff;
+  border:4px solid currentColor;
+  box-shadow:0 6px 16px rgba(0,0,0,0.18);
+}
+.negation-mark-over{
+  position:relative;
+  width:82%;
+  height:auto;
+  pointer-events:none;
+  filter:drop-shadow(0 4px 10px rgba(0,0,0,0.30));
+}
+@keyframes negation-pop{
+  0%{opacity:0;transform:scale(0.15) rotate(-25deg)}
+  55%{opacity:1;transform:scale(1.25) rotate(3deg)}
+  75%{transform:scale(0.94) rotate(-1deg)}
+  100%{opacity:1;transform:scale(1) rotate(0)}
+}
+@keyframes negation-shake{
+  0%,100%{transform:translate(0,0)}
+  20%{transform:translate(-10px,4px)}
+  40%{transform:translate(10px,-3px)}
+  60%{transform:translate(-6px,3px)}
+  80%{transform:translate(4px,-2px)}
+}
+.overlay-asset{
+  position:relative;
+  pointer-events:none;
+  /* Layered shadow so the illustration reads clearly on the
+     whiteboard's slightly-textured off-white paper: a soft directional
+     shadow for depth + a thin white halo to lift busy backgrounds off
+     the SVG paths. */
+  filter:
+    drop-shadow(0 12px 24px rgba(30,20,10,0.18))
+    drop-shadow(0 3px 6px rgba(30,20,10,0.14))
+    drop-shadow(0 0 2px rgba(255,255,255,0.9));
+}
+
+/* ── Caption strip ──────────────────────────────────────────────
+   Stretches across the full width so the caption always centres on
+   the composition (not on the half that's clear of the avatar).
+   `white-space:nowrap` forces a single line — long captions shrink
+   their effective size via the line-break chunker upstream so they
+   should already fit. */
+.caption-box{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:{{ (height * 0.06) | int }}px;
+  text-align:center;
+  pointer-events:none;
+  /* sit on top of the avatar (z-index 1-3) so caption text reads cleanly even
+     when the seal's body overlaps the same vertical band. */
+  z-index:10;
+}
+.caption-box .caption{
+  display:inline-block;
+  font-size:60px;
+  font-weight:900;
+  line-height:1.25;
+  color:#fff;
+  white-space:nowrap;
+  /* Heavy white-on-charcoal stroke survives over the light mint room and any B-roll. */
+  text-shadow:0 4px 12px rgba(0,0,0,0.6),0 0 4px rgba(0,0,0,0.9);
+  -webkit-text-stroke:4px #1a1d33;
+  paint-order:stroke fill;
+}
+.caption-box .emph-keyword,
+.caption-box .emph-number,
+.caption-box .emph-callout{
+  display:inline-block;
+  transform-origin:50% 75%;
+  animation:emph-pop 0.45s cubic-bezier(0.2,1.85,0.3,1) backwards;
+}
+.caption-box .emph-keyword{color:#FFD23F;text-shadow:0 0 18px rgba(255,210,63,0.6),0 4px 12px rgba(0,0,0,0.6),0 0 4px rgba(0,0,0,0.9)}
+.caption-box .emph-number{color:#ff5d5d;text-shadow:0 0 18px rgba(255,93,93,0.6),0 4px 12px rgba(0,0,0,0.6),0 0 4px rgba(0,0,0,0.9)}
+.caption-box .emph-callout{color:#3bbfff;text-shadow:0 0 18px rgba(59,191,255,0.6),0 4px 12px rgba(0,0,0,0.6),0 0 4px rgba(0,0,0,0.9)}
+
+/* ── Top-right persistent banner ─────────────────────────────
+   Two-line banner in the top-right corner (like the reference
+   channel). Row 1: fixed video title. Row 2: gray tag box +
+   current chapter title, swapped per section. */
+.tr-banner{
+  position:absolute;
+  top:{{ (height * 0.018) | int }}px;
+  right:{{ (height * 0.024) | int }}px;
+  z-index:12;
+  pointer-events:none;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  align-items:flex-end;
+}
+.tr-banner .tr-title{
+  display:inline-flex;
+  align-items:center;
+  gap:14px;
+  background:rgba(255,255,255,0.94);
+  padding:8px 20px 8px 16px;
+  border-radius:14px;
+  box-shadow:0 3px 10px rgba(0,0,0,0.12);
+  font-size:26px;
+  font-weight:800;
+  color:#1a1d33;
+  letter-spacing:0.5px;
+  max-width:{{ (width * 0.40) | int }}px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.tr-banner .tr-title::before{
+  content:"❋";
+  color:#f6a2b8;
+  font-size:24px;
+  flex-shrink:0;
+}
+.tr-banner .tr-chapter{
+  display:inline-flex;
+  align-items:stretch;
+  border-radius:12px;
+  overflow:hidden;
+  box-shadow:0 3px 10px rgba(0,0,0,0.12);
+  font-size:26px;
+  font-weight:800;
+  height:52px;
+  max-width:{{ (width * 0.40) | int }}px;
+}
+.tr-banner .tr-chapter .tr-tag{
+  background:#d9d7de;
+  color:#3d3d47;
+  padding:0 18px;
+  display:flex;
+  align-items:center;
+  white-space:nowrap;
+  border-right:2px solid #fff;
+}
+.tr-banner .tr-chapter .tr-name{
+  background:#3d3d47;
+  color:#fff;
+  padding:0 22px;
+  display:flex;
+  align-items:center;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  max-width:{{ (width * 0.32) | int }}px;
+}
+
+@keyframes emph-pop{
+  0%{transform:scale(0.6);opacity:0.55;filter:brightness(1.4)}
+  55%{transform:scale(1.22);opacity:1;filter:brightness(1.2)}
+  80%{transform:scale(0.97)}
+  100%{transform:scale(1);filter:brightness(1)}
+}
+
+/* whole caption box gets a quick fade-in too so the line doesn't pop in jaggedly */
+.caption-box .caption{animation:slide-fade-in 0.28s ease-out backwards}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="{{ duration }}" data-width="{{ width }}" data-height="{{ height }}">
+
+{# audio track #}
+<audio data-start="0" data-duration="{{ duration }}" data-track-index="10"
+       src="{{ audio_src }}" preload="auto"></audio>
+{% if bgm_src %}
+{# Persistent BGM under the narration. Track 11 keeps it in a separate
+   mixer slot; the ambient loop file is expected to already be at the
+   right relative volume vs the narration (see se/bgm_ambient.mp3). #}
+<audio data-start="0" data-duration="{{ duration }}" data-track-index="11"
+       data-loop="true" src="{{ bgm_src }}" preload="auto"></audio>
+{% endif %}
+
+{# Reveal helper — attaches a `data-reveal-at` (absolute video time in
+   seconds) to an element so a GSAP tween can fade it in on the main
+   timeline. CSS `animation-delay` doesn't work here because HyperFrames
+   seeks frames non-linearly; only tweens registered on the GSAP
+   timeline respond correctly to that seeking. Elements with a reveal
+   time are hidden by default (see `.reveal-hidden`) and made visible
+   by the tween. When no reveal is specified we fall through to the
+   existing CSS entry animation. #}
+{% macro reveal_attrs(reveals, idx) -%}
+{% if reveals is not none and reveals|length > idx and reveals[idx] is not none %} class="reveal-hidden" data-reveal-at="{{ '%.3f'|format(reveals[idx]) }}"{% endif %}
+{%- endmacro %}
+
+{# Merge a fixed class list with optional reveal_attrs so we don't emit
+   two `class` attributes. Returns e.g. ` class="foo reveal-hidden" data-reveal-at="X"`. #}
+{% macro reveal_with_class(reveals, idx, fixed_class) -%}
+{% if reveals is not none and reveals|length > idx and reveals[idx] is not none %} class="{{ fixed_class }} reveal-hidden" data-reveal-at="{{ '%.3f'|format(reveals[idx]) }}"{% else %} class="{{ fixed_class }}"{% endif %}
+{%- endmacro %}
+
+{# scenes: background + slide per time range #}
+{% for scene in scenes %}
+<div class="scene clip layout-{{ scene.layout }}" data-plan-id="{{ scene.plan_id }}" data-start="{{ scene.start }}" data-duration="{{ scene.duration }}" data-track-index="1">
+  {# background — the room (background.png) is always the page-level
+     CSS background (see html,body above); this div only carries broll,
+     which replaces the room entirely for the scene's duration. #}
+  <div class="fill bg">
+    {% if scene.broll_src %}
+      <video class="bg-video" src="{{ scene.broll_src }}" muted preload="auto"
+             data-start="0" data-duration="{{ scene.duration }}" autoplay></video>
+      <div class="fill bg-overlay"></div>
+    {% else %}
+      <div class="fill bg-solid"></div>
+    {% endif %}
+  </div>
+  {# whiteboard — standalone transparent layer, fixed rectangle (see
+     .whiteboard-image), independent of the room image underneath. #}
+  {% if scene.whiteboard_src %}
+    <img class="whiteboard-image" src="{{ scene.whiteboard_src }}" />
+  {% endif %}
+  {# slide #}
+  {% if scene.slide %}
+  {% set _reveals = scene.slide.data.get('reveal_ats') if scene.slide.data else None %}
+  <div class="slide layout-{{ scene.layout }} slide-{{ scene.slide.type }}" data-plan-id="{{ scene.plan_id }}"
+       {%- if scene.content_dx or scene.content_dy %} style="transform:translate({{ scene.content_dx|default(0) }}px,{{ scene.content_dy|default(0) }}px)"{% endif %}>
+    {% if scene.slide.type == 'title' %}
+      {% set _title = scene.slide.data.main|string %}
+      {% set _lines = _title.split('\n') %}
+      {% set _longest = _lines|map('trim')|map('length')|max %}
+      {# Tier thresholds tuned for the .slide box (~1045px useful).
+         .slide h1 max font-size is 156px; a 130px-per-glyph ceiling means
+         a 8-char line at max size already crowds the pill. Tightening
+         the tiers here means overlong single-line titles auto-shrink
+         instead of overflowing the whiteboard/pill. #}
+      {% set _sizecls = 'xxlong' if _longest >= 14 else ('xlong' if _longest >= 10 else ('long' if _longest >= 7 else '')) %}
+      {% set _pill = scene.slide.data.get('pill') %}
+      {% set _pillcls = 'pill-pink' if _pill in (true, 'pink') else ('pill-purple' if _pill == 'purple' else '') %}
+      {% set _h1cls = (_sizecls + ' ' + _pillcls)|trim %}
+      <h1{{ reveal_with_class(_reveals, 0, _h1cls) }}>{% for _line in _lines %}<span class="title-line">{{ _line }}</span>{% endfor %}</h1>
+      {% if scene.slide.data.get('sub') %}<h2{{ reveal_attrs(_reveals, 1) }}>{{ scene.slide.data.sub }}</h2>{% endif %}
+    {% elif scene.slide.type == 'number' %}
+      {% set _num = scene.slide.data.number|string %}
+      {% set _ncls = 'number xlong' if _num|length >= 7 else ('number long' if _num|length >= 5 else 'number') %}
+      <div class="col center" style="height:100%">
+        <div{{ reveal_with_class(_reveals, 0, _ncls) }}>{{ _num }}</div>
+        {% if scene.slide.data.get('caption') %}<div{{ reveal_with_class(_reveals, 1, 'number-caption') }}>{{ scene.slide.data.caption }}</div>{% endif %}
+      </div>
+    {% elif scene.slide.type == 'bullet' %}
+      {% if scene.slide.data.get('heading') %}<h2{{ reveal_with_class(_reveals, 0, 'bullet-heading') }}>{{ scene.slide.data.heading }}</h2>{% endif %}
+      {% set _hdr_offset = 1 if scene.slide.data.get('heading') else 0 %}
+      {% set _highlights = scene.slide.data.get('highlight_ats') %}
+      <ol>{% for item in scene.slide.data['items'] %}
+        {% set _li_extra = '' %}
+        {%- if _highlights is not none and _highlights|length > loop.index0 and _highlights[loop.index0] is not none -%}
+          {% set _li_extra = ' data-highlight-at="' ~ ('%.3f'|format(_highlights[loop.index0])) ~ '"' %}
+        {%- endif -%}
+        <li{{ reveal_attrs(_reveals, _hdr_offset + loop.index0) }}{{ _li_extra|safe }}>{{ item }}</li>{% endfor %}</ol>
+    {% elif scene.slide.type == 'quote' %}
+      <blockquote{{ reveal_attrs(_reveals, 0) }}>
+        <span>{{ scene.slide.data.text }}</span>
+        {% if scene.slide.data.get('attribution') %}<cite>— {{ scene.slide.data.attribution }}</cite>{% endif %}
+      </blockquote>
+    {% elif scene.slide.type == 'diagram' %}
+      {% set schema = scene.slide.data.get('schema', '3step') %}
+      {% set labels = scene.slide.data.get('labels', []) %}
+      {% if schema == '3step' %}
+        <div class="diagram-3step">
+          {% for label in labels[:3] %}
+            <div{{ reveal_with_class(_reveals, 2 * loop.index0, 'step') }}>{{ label }}</div>
+            {% if not loop.last %}<div{{ reveal_with_class(_reveals, 2 * loop.index0 + 1, 'arrow') }}>→</div>{% endif %}
+          {% endfor %}
+        </div>
+      {% elif schema == 'compare' %}
+        {% set _l0 = labels[0] if labels|length > 0 else '' %}
+        {% set _l1 = labels[1] if labels|length > 1 else '' %}
+        {% set _sz0 = 'xlong' if _l0|length >= 12 else ('long' if _l0|length >= 8 else '') %}
+        {% set _sz1 = 'xlong' if _l1|length >= 12 else ('long' if _l1|length >= 8 else '') %}
+        {% set _c0 = ('pill pill-before ' + _sz0)|trim %}
+        {% set _c1 = ('pill pill-after ' + _sz1)|trim %}
+        <div class="diagram-compare">
+          <div{{ reveal_with_class(_reveals, 0, _c0) }}>{{ _l0 }}</div>
+          <div{{ reveal_with_class(_reveals, 1, 'arrow-down') }}>▼</div>
+          <div{{ reveal_with_class(_reveals, 2, _c1) }}>{{ _l1 }}</div>
+        </div>
+      {% elif schema == 'pyramid' %}
+        <div class="diagram-pyramid">
+          {% for label in labels[:4] %}
+            <div{{ reveal_with_class(_reveals, loop.index0, 'layer') }} style="width:{{ (40 + loop.index * 18) }}%">{{ label }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+
+{# Avatar:
+   - SPLIT mode: body is one static img (never moves, never swaps); head
+     swaps at SCENE boundaries via `head_events`. Only animation is blink.
+   - SINGLE-image mode (legacy): each avatar event renders the single PNG
+     clipped into head + body slices, retaining the old sway. #}
+{% if avatar_split_mode and default_body_src %}
+<div class="avatar-anchor" data-plan-id="avatar"
+     {%- if avatar_dx or avatar_dy %} style="transform:translate({{ avatar_dx|default(0) }}px,{{ avatar_dy|default(0) }}px)"{% endif %}>
+<div class="avatar-pedestal"></div>
+<div class="avatar-slot">
+  <img src="{{ default_body_src }}" alt="" class="avatar-body" />
+  {# Head group: sway lives on this wrapper so the head image and the
+     eye sprites share a single animation phase. If sway were applied
+     per element, each scene's new head img would restart at phase 0
+     while the eye sprites kept their existing phase, drifting apart. #}
+  <div class="avatar-head-group">
+    {% for ev in head_events %}
+    <img src="{{ ev.head_src }}" alt="" class="avatar-head clip"
+         data-start="{{ ev.start }}" data-duration="{{ ev.duration }}" data-track-index="6" />
+    {% endfor %}
+    {% if eyes_open_src %}<img src="{{ eyes_open_src }}" alt="" class="avatar-eyes-open" />{% endif %}
+    {% if eyes_closed_src %}<img src="{{ eyes_closed_src }}" alt="" class="avatar-eyes-closed" />{% endif %}
+    {# During SILENCE: mouth_closed only (inside .mouth-rest-slot). #}
+    {% if mouth_closed_src %}
+      {% for mr in mouth_rest_ranges %}
+      <div class="fill mouth-rest-slot clip"
+           data-start="{{ mr.start }}"
+           data-duration="{{ mr.duration }}"
+           data-track-index="19">
+        <img src="{{ mouth_closed_src }}" alt="" class="avatar-mouth-closed" />
+      </div>
+      {% endfor %}
+    {% endif %}
+    {# During TALK: mouth_closed AND mouth_open alternate rapidly.
+       Both live inside the same slot so exactly one is visible at any
+       instant — never a gap frame with no mouth at all. mouth_closed
+       is behind, mouth_open flashes on top of it (opacity toggle). #}
+    {% if mouth_open_src %}
+      {% for va in voice_active_ranges %}
+      <div class="fill mouth-talk-slot clip"
+           data-start="{{ va.start }}"
+           data-duration="{{ va.duration }}"
+           data-track-index="18">
+        {% if mouth_closed_src %}
+        <img src="{{ mouth_closed_src }}" alt="" class="avatar-mouth-closed-in-talk" />
+        {% endif %}
+        <img src="{{ mouth_open_src }}" alt="" class="avatar-mouth-open" />
+      </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+  {% if blink_head_src and not eyes_open_src %}<img src="{{ blink_head_src }}" alt="" class="avatar-blink-head" />{% endif %}
+</div>
+</div>
+{% elif avatar_events %}
+<div class="avatar-anchor" data-plan-id="avatar"
+     {%- if avatar_dx or avatar_dy %} style="transform:translate({{ avatar_dx|default(0) }}px,{{ avatar_dy|default(0) }}px)"{% endif %}>
+<div class="avatar-pedestal"></div>
+<div class="avatar-slot">
+  {% for ev in avatar_events %}
+  <img src="{{ ev.image_src }}" alt="" class="avatar-body clip"
+       data-start="{{ ev.start }}" data-duration="{{ ev.duration }}" data-track-index="5" />
+  <img src="{{ ev.image_src }}" alt="" class="avatar-head clip"
+       data-start="{{ ev.start }}" data-duration="{{ ev.duration }}" data-track-index="6" />
+  {% endfor %}
+  {% if blink_head_src %}<img src="{{ blink_head_src }}" alt="" class="avatar-blink-head" />{% endif %}
+</div>
+</div>
+{% endif %}
+
+{# ── Top-right persistent banner ───────────────────────────────
+   Video title stays fixed for the whole video. The chapter tag
+   below it swaps per `sections` entry: we emit one `.tr-chapter`
+   `.clip` element per section and let HyperFrames time-gate them
+   via data-start/data-duration. #}
+{% if video_title %}
+<div class="tr-banner">
+  <div class="tr-title">{{ video_title }}</div>
+  {% for sec in sections %}
+  <div class="tr-chapter clip"
+       data-start="{{ '%.3f'|format(sec.start) }}"
+       data-duration="{{ '%.3f'|format(sec.end - sec.start) }}"
+       data-track-index="12">
+    <div class="tr-tag">{{ sec.tag if sec.tag else '解説' }}</div>
+    <div class="tr-name">{{ sec.title }}</div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{# caption layer #}
+{% for cap in captions %}
+<div class="caption-box clip" data-plan-id="{{ cap.plan_id }}" data-start="{{ cap.start }}" data-duration="{{ cap.duration }}" data-track-index="20"
+     {%- if cap.x_locked or cap.y_locked %} style="left:{{ cap.x_px }}px; top:{{ cap.y_px }}px; right:auto; bottom:auto; transform:translate(-50%,-50%);"{% endif %}>
+  <span class="caption">{% for run in cap.runs %}{% if run.text == '\n' %}{% elif run.color %}<span class="emph-{{ run.color }}">{{ run.text }}</span>{% else %}{{ run.text }}{% endif %}{% endfor %}</span>
+</div>
+{% endfor %}
+
+{# overlay layer — free-floating pictograms / illustrations placed on
+   top of the whiteboard scene. Each overlay has an entry animation
+   (fade / slide-left / slide-right / slide-up / pop) driven by GSAP
+   on the main timeline so HyperFrames' non-linear frame seeking sees
+   the correct tween state at every captured frame. #}
+{# ── Negation stings ─────────────────────────────────────────
+   Pop a big red ❌ (or 🚫) on top of the composition at each
+   plan.negations[].at, and play the buzzer SE via a HyperFrames
+   `<audio>` clip so the sound fires in the rendered mp3. #}
+{% for n in negations %}
+<div class="fill negation-slot clip"
+     data-start="{{ n.at }}"
+     data-duration="{{ n.duration }}"
+     data-track-index="17">
+  {% if n.label %}
+  {# Label sticker + mark: stacked vertically (icon top, word pill
+     bottom) so the word STAYS READABLE even under opaque icons like
+     ⭕ or 💡. `color` is set per-kind so the pill border, shadow,
+     and any currentColor use pick up the right accent. #}
+  <div class="negation-label" data-plan-id="{{ n.plan_id }}"
+       style="left:{{ n.x_px }}px; top:{{ n.y_px }}px; width:{{ n.size_px }}px; color:{{ n.border_color }};">
+    <img src="{{ n.mark_src }}" alt="" class="negation-mark-over" />
+    <span class="negation-label-text">{{ n.label }}</span>
+  </div>
+  {% else %}
+  <img src="{{ n.mark_src }}" alt="" class="negation-mark" data-plan-id="{{ n.plan_id }}"
+       style="left:{{ n.x_px }}px; top:{{ n.y_px }}px; width:{{ n.size_px }}px;" />
+  {% endif %}
+</div>
+{% if n.sound and n.sound_src %}
+<audio src="{{ n.sound_src }}"
+       data-start="{{ n.at }}"
+       data-duration="{{ n.duration }}"
+       data-track-index="{{ 30 + loop.index0 }}"
+       preload="auto"></audio>
+{% endif %}
+{% endfor %}
+
+{# Wrap every overlay in a `.fill` container so its own left/top anchor
+   is unambiguously relative to the composition viewport, not whatever
+   ancestor HyperFrames happens to inject around clip elements. The
+   `.overlay-group` inside carries the image + an optional caption pill
+   so both move/fade in together. #}
+{% for ov in overlays %}
+<div class="fill overlay-slot clip"
+     data-start="{{ ov.start }}"
+     data-duration="{{ '%.3f'|format((ov.end - ov.start)|float) }}"
+     data-track-index="15">
+  <div class="overlay-group anim-{{ ov.animation }}" data-plan-id="{{ ov.plan_id }}"
+       data-in-at="{{ ov.start }}"
+       data-out-at="{{ ov.end }}"
+       style="left:{{ ov.x_px }}px; top:{{ ov.y_px }}px; width:{{ ov.size_px }}px;">
+    <img src="{{ ov.src }}" alt="" class="overlay-asset" />
+    {% if ov.caption %}<div class="overlay-caption" style="max-width:{{ ov.caption_max_px }}px">{{ ov.caption }}</div>{% endif %}
+  </div>
+</div>
+{% endfor %}
+
+</div>
+<script>
+  // Explicitly register a GSAP timeline for the main composition.
+  // HyperFrames seeks this timeline as it captures each frame; tweens
+  // added at scene start times below run their easing curves correctly
+  // even when the renderer jumps non-linearly between frames.
+  window.__timelines = window.__timelines || {};
+  const __mainTimeline = gsap.timeline({ paused: true });
+  window.__timelines["main"] = __mainTimeline;
+
+  // ── Number count-up: parse each .number element's text as
+  //    [prefix?][digits.digits?][suffix?] (e.g. "+20%", "1.5倍", "80%")
+  //    and tween from 0 → target during the first 0.9 s of its scene. */
+  document.querySelectorAll('.slide .number').forEach((el) => {
+    const sceneEl = el.closest('.scene');
+    if (!sceneEl) return;
+    const startTime = parseFloat(sceneEl.dataset.start || '0');
+    const raw = (el.textContent || '').trim();
+    const m = raw.match(/^([+\-]?)([0-9]+(?:\.[0-9]+)?)(.*)$/);
+    if (!m) return;
+    const prefix = m[1];
+    const target = parseFloat(m[2]);
+    const suffix = m[3];
+    const isInt = !raw.includes('.');
+    const proxy = { val: 0 };
+    el.textContent = prefix + '0' + suffix;
+    // Anchor the count-up to reveal_at if provided (so the number pops
+    // exactly when it's spoken), otherwise scene start + 0.15s buffer.
+    const revealAt = parseFloat(el.dataset.revealAt || 'NaN');
+    const anchor = !isNaN(revealAt) ? revealAt : (startTime + 0.15);
+    __mainTimeline.to(proxy, {
+      val: target,
+      duration: 0.9,
+      ease: 'power2.out',
+      onUpdate: function () {
+        const v = isInt
+          ? Math.round(proxy.val).toString()
+          : proxy.val.toFixed(1);
+        el.textContent = prefix + v + suffix;
+      },
+    }, anchor);
+  });
+
+  // ── Sequential slide reveals: fade in each `.reveal-hidden` element at
+  //    the absolute video time given by its `data-reveal-at` attribute.
+  //    Registered on the same timeline so HyperFrames' non-linear frame
+  //    seeking respects the tween state at each captured frame.
+  document.querySelectorAll('.reveal-hidden[data-reveal-at]').forEach((el) => {
+    const revealAt = parseFloat(el.dataset.revealAt);
+    if (isNaN(revealAt)) return;
+    __mainTimeline.to(el, {
+      opacity: 1,
+      y: 0,
+      duration: 0.45,
+      ease: 'power2.out',
+    }, revealAt);
+  });
+
+  // ── Bullet-list current-item highlight: when each `<li>` has a
+  //    `data-highlight-at`, at that time we add `.current` to switch
+  //    its color to pink; at the NEXT sibling's highlight time (or the
+  //    end of the scene) we remove it. Registered as onStart/onReverse
+  //    tweens on the main timeline so HyperFrames' non-linear seeking
+  //    respects the state at every captured frame.
+  document.querySelectorAll('.slide ol').forEach((ol) => {
+    const items = Array.from(ol.querySelectorAll('li[data-highlight-at]'));
+    if (!items.length) return;
+    const sceneEl = ol.closest('.scene');
+    const sceneEnd = sceneEl
+      ? parseFloat(sceneEl.dataset.start || '0') + parseFloat(sceneEl.dataset.duration || '0')
+      : Number.POSITIVE_INFINITY;
+    items.sort((a, b) => parseFloat(a.dataset.highlightAt) - parseFloat(b.dataset.highlightAt));
+    items.forEach((el, i) => {
+      const at = parseFloat(el.dataset.highlightAt);
+      const next = i + 1 < items.length ? parseFloat(items[i + 1].dataset.highlightAt) : sceneEnd;
+      __mainTimeline.to(el, {
+        duration: 0.001,
+        onStart: () => el.classList.add('current'),
+        onReverseComplete: () => el.classList.remove('current'),
+      }, at);
+      __mainTimeline.to(el, {
+        duration: 0.001,
+        onStart: () => el.classList.remove('current'),
+        onReverseComplete: () => el.classList.add('current'),
+      }, Math.max(at + 0.05, next));
+    });
+  });
+
+  // ── Overlay entries + exits: bring each `.overlay-group` in at
+  //    data-in-at and out at data-out-at using the animation class as
+  //    the entry style. Both endpoints go through the main timeline so
+  //    HyperFrames sees the correct state at every captured frame.
+  //
+  //    Sequential reveal: the illustration image fades in first, then
+  //    ~0.4 s later the caption pill pops in on top — matches the
+  //    "画像 → 文字が被さる" cadence the reference channels use.
+  document.querySelectorAll('.overlay-group[data-in-at]').forEach((group) => {
+    const inAt = parseFloat(group.dataset.inAt);
+    const outAt = parseFloat(group.dataset.outAt);
+    if (isNaN(inAt) || isNaN(outAt)) return;
+    const img = group.querySelector('.overlay-asset');
+    const cap = group.querySelector('.overlay-caption');
+    const anim = (group.className.match(/anim-([a-z-]+)/) || [])[1] || 'fade';
+    // From-state on the image depends on animation kind. The GROUP
+    // container itself never moves; only the child image translates.
+    let imgFrom = { opacity: 0 };
+    if (anim === 'slide-left')  imgFrom.x = -60;
+    if (anim === 'slide-right') imgFrom.x = 60;
+    if (anim === 'slide-up')    imgFrom.y = 40;
+    if (anim === 'pop')         { imgFrom.scale = 0.6; imgFrom.transformOrigin = '50% 50%'; }
+    if (img) gsap.set(img, imgFrom);
+    if (cap) gsap.set(cap, { opacity: 0, scale: 0.6, y: 20 });
+    // Image entry
+    if (img) {
+      __mainTimeline.to(img, {
+        opacity: 1, x: 0, y: 0, scale: 1,
+        duration: 0.55, ease: 'power2.out',
+      }, inAt);
+    }
+    // Caption pops in ~0.4s later with a strong bounce
+    if (cap) {
+      __mainTimeline.to(cap, {
+        opacity: 1, scale: 1, y: 0,
+        duration: 0.4, ease: 'back.out(2.2)',
+      }, inAt + 0.4);
+    }
+    // Exit fade — both together
+    const exitAt = Math.max(inAt + 0.6, outAt - 0.35);
+    if (img) {
+      __mainTimeline.to(img, { opacity: 0, duration: 0.35, ease: 'power2.in' }, exitAt);
+    }
+    if (cap) {
+      __mainTimeline.to(cap, { opacity: 0, duration: 0.35, ease: 'power2.in' }, exitAt);
+    }
+  });
+</script>
+</body>
+</html>

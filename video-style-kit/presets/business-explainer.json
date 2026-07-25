@@ -16,8 +16,8 @@
       "callout": "#00E5FF"
     },
     "position": "bottom-third",
-    "max_chars_per_line": 16,
-    "max_lines": 2,
+    "max_chars_per_line": 20,
+    "max_lines": 1,
     "fade_in_ms": 120,
     "fade_out_ms": 120,
     "target_density_per_minute": 35

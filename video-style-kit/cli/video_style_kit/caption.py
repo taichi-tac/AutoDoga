@@ -41,6 +41,27 @@ PARTICLE_BREAK = (
     "は", "が", "を", "に", "へ", "で", "と", "も",
     "か", "ね", "よ", "ぞ", "わ", "ば",
 )
+# Sentence-initial conjunctions — when the NEXT word starts with one of
+# these, we must commit the current chunk BEFORE it (so the conjunction
+# starts a fresh line, never trails the previous clause). Longest first
+# for prefix-match priority.
+LEADING_CONJUNCTIONS = (
+    "なぜなら", "けれども", "それから", "それで", "ところで",
+    "したがって", "ですから", "そして", "しかし", "つまり",
+    "また", "さらに", "でも", "だから", "ただし",
+)
+# Subset of LEADING_CONJUNCTIONS that are also valid mid-word / mid-phrase
+# strings (particles or adverbs). For these, we ONLY treat them as a
+# sentence-initial conjunction when the preceding context is a hard break
+# (sentence-end punctuation or a Whisper segment boundary). Otherwise the
+# match is a false positive:
+#   ・"私でも"   → "でも" is 助詞, not 接続詞
+#   ・"見たまた" → nonsense, but 副詞「また」can appear mid-clause
+#   ・"よりさらに" → 副詞
+#   ・"それだから" → 助動詞連結
+AMBIGUOUS_LEADING_CONJUNCTIONS = frozenset({
+    "でも", "また", "さらに", "だから",
+})
 # Sentinel "run" inserted in chunk.runs to mark a hard line break.
 LINE_BREAK_MARKER = "\x00BR\x00"
 
@@ -93,7 +114,9 @@ def _break_strength_after(word_text: str) -> int:
 
     3 = sentence-final punctuation
     2 = clause-comma
-    1 = ends with a sentence-particle
+    1 = ends with a sentence-particle (including standalone single-char
+        particles — they must be kept attached to the preceding noun, so
+        a break must come AFTER them, not before)
     0 = none / mid-phrase
     """
     stripped = word_text.rstrip()
@@ -104,12 +127,151 @@ def _break_strength_after(word_text: str) -> int:
         return 3
     if last in MEDIUM_BREAK_CHARS:
         return 2
-    # Check trailing particle but only if word is more than just the particle alone,
-    # to avoid e.g. treating "は" by itself (the topic marker said alone) as breakable.
     for p in PARTICLE_BREAK:
-        if stripped.endswith(p) and len(stripped) > len(p):
+        if stripped.endswith(p):
             return 1
     return 0
+
+
+# ── Morphological analysis (fugashi + unidic-lite) ────────────────────
+# Whisper for Japanese hands us sub-morpheme fragments — e.g. "向かい" arrives
+# as "向か" + "い", "でした" as "でし" + "た". If the max-chars boundary lands
+# between such fragments the chunk splits mid-verb, which reads terribly.
+# We tokenize the segment text with fugashi and merge adjacent Whisper
+# tokens that share a single morpheme so the chunker never sees an
+# intra-morpheme split point.
+_tagger: "Any | None" = None
+_tagger_ready: bool | None = None
+
+
+def _get_tagger():
+    """Lazy-init a fugashi Tagger. Returns None if unavailable (so
+    caption rendering degrades gracefully to the old character-level
+    behaviour rather than erroring)."""
+    global _tagger, _tagger_ready
+    if _tagger_ready is False:
+        return None
+    if _tagger is None:
+        try:
+            import fugashi  # type: ignore
+            _tagger = fugashi.Tagger()
+            _tagger_ready = True
+        except Exception:  # noqa: BLE001 — optional dep
+            _tagger_ready = False
+            return None
+    return _tagger
+
+
+def _attaches_to_previous_morpheme(pos1: str | None, lemma: str | None) -> bool:
+    """True if a morpheme can never start a fresh bunsetsu — it must stay
+    glued to whatever precedes it.
+
+    Auxiliary verbs (助動詞: た/ます/せる/だ/です/…) always attach this
+    way — that's what stops the chunker from ever splitting a
+    verb+auxiliary pair like "思わ|せる" or "あり|ませ|ん" across a
+    caption boundary. UniDic tags the い-adjective negator (ない/なく/
+    なかっ/…) as 形容詞 rather than 助動詞, but it behaves the same way
+    grammatically (e.g. "ではなく", "見せたくない") and is common enough
+    in this project's negation-heavy captions that it's worth the same
+    protection — matched by lemma (無い) rather than surface form so it
+    catches every conjugation.
+    """
+    if pos1 == "助動詞":
+        return True
+    if pos1 == "形容詞" and lemma == "無い":
+        return True
+    return False
+
+
+def _morpheme_boundaries(text: str) -> set[int]:
+    """Return a set of character offsets INTO `text` at which a morpheme
+    boundary sits (i.e. a position at which cutting is safe). Offset 0
+    (start) and len(text) (end) are always included. If fugashi isn't
+    available or the tokenizer output can't be aligned to `text`, we
+    return None so callers can skip the guard entirely."""
+    tagger = _get_tagger()
+    if tagger is None:
+        return set()
+    try:
+        # Feed the exact concatenation Whisper produced. fugashi will
+        # return morphemes whose surfaces sum back to this string
+        # (whitespace preserved).
+        cursor = 0
+        spans: list[tuple[int, int, str | None, str | None]] = []
+        for m in tagger(text):
+            surface = m.surface
+            if not surface:
+                continue
+            # Locate this morpheme starting at cursor. Whitespace between
+            # tokens is possible if the caller left it in; skip it.
+            found = text.find(surface, cursor)
+            if found < 0:
+                # Alignment slipped — abandon the guard for this segment.
+                return set()
+            cursor = found + len(surface)
+            pos1 = getattr(m.feature, "pos1", None)
+            lemma = getattr(m.feature, "lemma", None)
+            spans.append((found, cursor, pos1, lemma))
+        if not spans:
+            return set()
+        boundaries: set[int] = {0, len(text)}
+        for i in range(len(spans) - 1):
+            end_i = spans[i][1]
+            _, _, pos1_next, lemma_next = spans[i + 1]
+            if not _attaches_to_previous_morpheme(pos1_next, lemma_next):
+                boundaries.add(end_i)
+        return boundaries
+    except Exception:  # noqa: BLE001 — fail open
+        return set()
+
+
+def _merge_by_morpheme(words: list["_Word"]) -> list["_Word"]:
+    """Coalesce consecutive `_Word`s that fall inside the same morpheme so
+    the downstream chunker never splits mid-word.
+
+    If fugashi isn't available, or if the Whisper text can't be aligned
+    with the morpheme boundaries, we pass `words` through unchanged so
+    the caller falls back to the previous character-level behaviour."""
+    if len(words) <= 1:
+        return words
+    concat = "".join(w.text for w in words)
+    boundaries = _morpheme_boundaries(concat)
+    if not boundaries:
+        return words
+
+    # Compute the cumulative char end-offset for each Whisper token.
+    ends: list[int] = []
+    running = 0
+    for w in words:
+        running += len(w.text)
+        ends.append(running)
+
+    merged: list[_Word] = []
+    i = 0
+    n = len(words)
+    while i < n:
+        j = i
+        # Extend j as long as the boundary AFTER words[j] is NOT a morpheme
+        # boundary — meaning words[j] and words[j+1] share a morpheme.
+        while j + 1 < n and ends[j] not in boundaries:
+            j += 1
+        # Merge words[i..j] into one.
+        group = words[i : j + 1]
+        text = "".join(w.text for w in group)
+        # Prefer a colour if any piece had one (all pieces of a single
+        # morpheme should logically share emphasis).
+        color = next((w.color for w in group if w.color is not None), None)
+        merged.append(
+            _Word(
+                text=text,
+                start=group[0].start,
+                end=group[-1].end,
+                color=color,
+                break_after=_break_strength_after(text),
+            )
+        )
+        i = j + 1
+    return merged
 
 
 TRAILING_PUNCT = set("、。！？!?,.…・，")
@@ -354,11 +516,19 @@ def _is_safe_break_between(
     return True
 
 
+# Same set `_layout_lines` below uses for its own orphan guard (see
+# SINGLE_CHAR_PARTICLES) — this used to be a separate, incomplete
+# duplicate missing は/か/ね/よ/ぞ/わ/ば, which let splits like
+# "思ったこと｜はありませんか" through (bare は starting a fresh chunk).
+_ORPHAN_PARTICLES = SINGLE_CHAR_PARTICLES
+
+
 def _find_best_split(words: list[_Word]) -> int | None:
     """Find the rightmost safe index `k` (1..len-1) such that splitting
     words[:k] and words[k:] uses the strongest available natural break,
-    preferring later positions on ties. Returns None if there is no internal
-    safe break point at all.
+    preferring later positions on ties. Skips splits that would leave a
+    bare hiragana particle stranded at the START of the next chunk.
+    Returns None if there is no internal safe break point at all.
     """
     best_idx: int | None = None
     best_strength = 0
@@ -367,6 +537,10 @@ def _find_best_split(words: list[_Word]) -> int | None:
             continue
         s = w.break_after
         if s == 0:
+            continue
+        # Don't pick a split that orphans a single-particle next word.
+        nxt_text = (words[i + 1].text or "").strip()
+        if len(nxt_text) == 1 and nxt_text in _ORPHAN_PARTICLES:
             continue
         if s > best_strength or (
             s == best_strength and (best_idx is None or i + 1 > best_idx)
@@ -441,6 +615,9 @@ def _segment_to_chunks(
     words = pre_built_words if pre_built_words is not None else _build_words(segment, plan)
     if not words:
         return []
+    # Coalesce sub-morpheme Whisper fragments (e.g. "向か"+"い" → "向かい")
+    # so downstream splitting can never happen mid-morpheme.
+    words = _merge_by_morpheme(words)
     max_total = style.max_chars_per_line * style.max_lines
 
     chunks: list[_TelopChunk] = []
@@ -458,9 +635,83 @@ def _segment_to_chunks(
             )
         )
 
-    for w in words:
+    # Hiragana particles whose appearance at the START of a fresh chunk is
+    # almost always wrong — they belong to the preceding clause. Reuses
+    # SINGLE_CHAR_PARTICLES (same set _ORPHAN_PARTICLES/_layout_lines use)
+    # rather than a separate incomplete copy — see _ORPHAN_PARTICLES.
+    _LEADING_PARTICLES = SINGLE_CHAR_PARTICLES
+    # Verb heads where preceding と reads as the quotative ("X と 思う/言う/…").
+    # A strong-break commit on "X?" before "と思…" would orphan the quotative,
+    # so we defer the commit in that case.
+    _QUOTATIVE_VERB_HEADS = set("思言考聞答呼述語伝示意叫感")
+
+    def _is_orphan_particle(text: str) -> bool:
+        stripped = (text or "").strip()
+        if not stripped:
+            return False
+        if len(stripped) == 1 and stripped in _LEADING_PARTICLES:
+            return True
+        # Quotative と + verb-stem head (と思って / と言って / と考えて / …).
+        if (
+            len(stripped) >= 2
+            and stripped[0] == "と"
+            and stripped[1] in _QUOTATIVE_VERB_HEADS
+        ):
+            return True
+        return False
+
+    def _leading_conjunction_match(text: str) -> str | None:
+        """Return the matched conjunction string, or None."""
+        stripped = (text or "").lstrip()
+        for c in LEADING_CONJUNCTIONS:
+            if stripped.startswith(c):
+                return c
+        return None
+
+    def _should_pre_commit(w: _Word, buf: list[_Word]) -> bool:
+        """Decide whether `w`'s leading conjunction warrants pre-committing
+        the current buffer.
+
+        Unambiguous conjunctions (なぜなら / しかし / つまり ...) always
+        trigger a pre-commit. Ambiguous ones (でも / また / さらに / だから)
+        also serve as particles or adverbs mid-clause, so we only
+        pre-commit when the preceding word ended with a hard break
+        (sentence-end punctuation or a clause comma). Without that, the
+        match is almost certainly a false positive like 「私でも」."""
+        match = _leading_conjunction_match(w.text)
+        if match is None:
+            return False
+        if match not in AMBIGUOUS_LEADING_CONJUNCTIONS:
+            return True
+        # Ambiguous: only treat as conjunction if preceded by a hard break
+        # in the current chunk. break_after >= 2 covers clause commas and
+        # sentence-final punctuation.
+        if not buf:
+            return True  # start of a Whisper segment already implies a break
+        return buf[-1].break_after >= 2
+
+    for idx, w in enumerate(words):
+        # Pre-commit: if the next word starts with a conjunction (and the
+        # context confirms it's really acting as one), close off the
+        # current buffer so the conjunction begins a fresh chunk.
+        if buf and _should_pre_commit(w, buf):
+            commit(buf)
+            buf = []
+            buf_len = 0
+
         # If adding this word would overflow, try to commit at best break.
-        if buf and buf_len + w.length > max_total:
+        # Skip the split entirely when `w` itself is a bare orphan particle
+        # (は/が/を/…): `_find_best_split` only ever sees words ALREADY in
+        # `buf`, so it has no way to know that `w` — not yet appended — is
+        # about to become the new buffer's first word. Without this check
+        # the overflow logic would happily cut right before `w`, producing
+        # exactly the "…思ったこと｜はありませんか" split this guards
+        # against elsewhere. Accepting one word of overflow here is better
+        # than stranding a bare particle at the start of a caption.
+        pending_is_orphan = (
+            len(w.text.strip()) == 1 and w.text.strip() in SINGLE_CHAR_PARTICLES
+        )
+        if buf and buf_len + w.length > max_total and not pending_is_orphan:
             split = _find_best_split(buf)
             if split is not None and split < len(buf):
                 commit(buf[:split])
@@ -473,8 +724,13 @@ def _segment_to_chunks(
                 buf_len = 0
         buf.append(w)
         buf_len += w.length
-        # Force commit on strong sentence-end so each sentence gets its own chunk.
+        # Force commit on strong sentence-end so each sentence gets its own
+        # chunk — but defer when the very next word would be a bare particle
+        # (e.g. と after "?", marking the close of a quoted clause).
         if w.break_after >= 3:
+            nxt = words[idx + 1] if idx + 1 < len(words) else None
+            if nxt is not None and _is_orphan_particle(nxt.text):
+                continue
             commit(buf)
             buf = []
             buf_len = 0

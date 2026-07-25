@@ -39,6 +39,36 @@ else
     say "ffmpeg detected: $(ffmpeg -version | head -1)"
 fi
 
+# ── Node (HyperFrames render engine — `npx hyperframes render`) ────────
+if ! command -v node >/dev/null; then
+    warn "node not found"
+    if [[ "$(uname -s)" == "Darwin" ]] && command -v brew >/dev/null; then
+        say "installing node via Homebrew (this may take a minute)…"
+        brew install node
+    else
+        die "Install Node 22+ manually (e.g. 'brew install node') and re-run."
+    fi
+else
+    NODE_VER=$(node -v | sed 's/^v//')
+    NODE_MAJOR=$(echo "$NODE_VER" | cut -d. -f1)
+    say "node ${NODE_VER} detected"
+    if [ "$NODE_MAJOR" -lt 22 ]; then
+        warn "Node 22+ recommended (you have ${NODE_VER}) — HyperFrames rendering may fail on older versions."
+    fi
+fi
+
+# ── claude CLI (webapp's "Claude CLI" editorial mode — optional) ───────
+# Not required to install video-style-kit itself: the /video-create skill
+# runs INSIDE Claude Code (so `claude` is inherently available), and the
+# webapp's OpenAI editorial mode doesn't need it either. Only the
+# webapp's own "Claude CLI (サブスク)" mode shells out to this binary
+# directly, so a missing `claude` here is a soft warning, not a failure.
+if ! command -v claude >/dev/null; then
+    warn "claude CLI not found — the webapp's 「Claude CLI (サブスク)」 editorial mode won't work until it's installed and logged in (OpenAI mode still works)."
+else
+    say "claude CLI detected"
+fi
+
 # ── venv ──────────────────────────────────────────────────────────────
 if [ ! -d ".venv" ]; then
     say "creating .venv"
@@ -51,7 +81,11 @@ say "upgrading pip"
 python -m pip install --upgrade pip wheel >/dev/null
 
 say "installing video-style-kit and dependencies (this may take a few minutes)…"
-python -m pip install -e . 2>&1 | tail -3
+# `[webapp]` pulls in gradio/openai for webapp/app.py (the timeline
+# editor UI) — not required for the CLI-only /video-create skill path,
+# but installed by default so a fresh clone can use either without a
+# separate manual pip install later.
+python -m pip install -e ".[webapp]" 2>&1 | tail -3
 
 # Sanity-check imports
 say "verifying installation"
@@ -75,7 +109,9 @@ print("  all modules import OK")
 PY
 
 # ── Skill registration ───────────────────────────────────────────────
-SKILL_DEST="${HOME}/.claude/skills/video-style-kit"
+# Claude Code reads ~/.claude/skills/<name>/SKILL.md, so registering as
+# `video-create` makes the slash command `/video-create` available.
+SKILL_DEST="${HOME}/.claude/skills/video-create"
 mkdir -p "$(dirname "$SKILL_DEST")"
 if [ -e "$SKILL_DEST" ] && [ ! -L "$SKILL_DEST" ]; then
     warn "Skill destination exists and is not a symlink: $SKILL_DEST"
@@ -86,40 +122,52 @@ else
     say "symlinked $SKILL_DEST -> $ROOT"
 fi
 
+# Clean up the legacy registration if it still points here.
+LEGACY_SKILL="${HOME}/.claude/skills/video-style-kit"
+if [ -L "$LEGACY_SKILL" ] && [ "$(readlink "$LEGACY_SKILL")" = "$ROOT" ]; then
+    rm -f "$LEGACY_SKILL"
+    say "removed legacy symlink $LEGACY_SKILL"
+fi
+
+# Avatar art is intentionally NOT bundled in the repo (licensing — see
+# SKILL.md「配布時の準備」), so a fresh clone never has one yet. This is
+# expected, not an error.
+HAS_AVATAR=0
+if [ -d "$ROOT/avatar/parts_v3" ] || [ -d "$ROOT/avatar/parts_v4" ]; then
+    HAS_AVATAR=1
+fi
+if [ "$HAS_AVATAR" = "0" ]; then
+    warn "no avatar found under avatar/ yet — create one before your first render"
+fi
+
 # ── Done ──────────────────────────────────────────────────────────────
 say "done."
 
-if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
-    cat <<'OUT'
+if [ "$HAS_AVATAR" = "1" ]; then
+cat <<'OUT'
 
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Optional: enable Claude (Opus 4.7) for editorial decisions         │
+│  /video-create is now registered for Claude Code.                   │
 ├─────────────────────────────────────────────────────────────────────┤
-│  Without a key, the pipeline still works (rule-based heuristic).    │
-│  With a key, Claude makes higher-quality decisions on:              │
-│    • which words to color-emphasize                                 │
-│    • where sections begin/end                                       │
-│    • which moments make the best 60-second shorts                   │
+│  No Anthropic API key needed — Claude Code drives the editorial     │
+│  step from inside your active session.                              │
 │                                                                     │
-│  Cost: typically under $0.05 per 10-minute video.                   │
-│                                                                     │
-│  Setup (one-time):                                                  │
-│    1. Get a key:  https://console.anthropic.com/settings/keys       │
-│    2. Run:        video-style-kit setup                             │
-│       (the command guides you and writes to ~/.zshrc safely)        │
-│    3. Verify:     video-style-kit doctor                            │
+│  Restart Claude Code, then try:                                     │
+│    /video-create ~/Downloads/narration.mp3                          │
 └─────────────────────────────────────────────────────────────────────┘
 OUT
 else
-    say "ANTHROPIC_API_KEY detected — Claude editorial pass will be used."
-fi
-
 cat <<'OUT'
 
-Next steps:
-  1) Activate the venv:    source .venv/bin/activate
-  2) Sanity-check:         video-style-kit doctor
-  3) Try it:               video-style-kit run <input.mp4> --preset business-explainer
-
-Restart Claude Code so it picks up the new SKILL.md.
+┌─────────────────────────────────────────────────────────────────────┐
+│  Almost there — you need a character before your first render.      │
+├─────────────────────────────────────────────────────────────────────┤
+│  Avatar art isn't bundled in the repo (licensing). Create one:      │
+│    ./.venv/bin/python -m webapp.app                                 │
+│    → open ①キャラ作成 → ②背景作成 in the browser tab that opens     │
+│                                                                     │
+│  Once that's done, restart Claude Code and try:                     │
+│    /video-create ~/Downloads/narration.mp3                          │
+└─────────────────────────────────────────────────────────────────────┘
 OUT
+fi

@@ -292,6 +292,89 @@ def render(
 
 
 @app.command()
+def video(
+    input_path: Path = typer.Argument(..., help="Audio or video input"),
+    avatar_dir: Path = typer.Option(
+        None, "--avatar", "-A",
+        help="Folder of avatar PNGs + manifest.json. "
+             "Defaults to the bundled parts_v3 avatar shipped with this skill."
+    ),
+    preset_name: str = typer.Option(
+        "business-explainer", "--preset", "-p"
+    ),
+    output_dir: Path = typer.Option(
+        Path("./out"), "--output", "-o"
+    ),
+    no_broll: bool = typer.Option(
+        True, "--no-broll/--broll",
+        help="Skip Pexels B-roll fetching (default). Pass --broll to enable "
+             "Pexels (requires PEXELS_API_KEY)."
+    ),
+    bg_resolution: str = typer.Option(
+        "1920x1080", "--bg-resolution",
+        help="Output resolution (e.g. 1080x1920 for vertical)"
+    ),
+    quiet_keyless: bool = typer.Option(
+        False, "--quiet-keyless",
+        help="Suppress the ANTHROPIC_API_KEY setup notice when running without a key"
+    ),
+    plan_path: Path = typer.Option(
+        None, "--plan",
+        help="Use a pre-computed edit_plan.json (skips the editorial API call). "
+             "When set together with --transcript, no ANTHROPIC_API_KEY is needed."
+    ),
+    transcript_path: Path = typer.Option(
+        None, "--transcript",
+        help="Use a pre-computed transcript.json instead of running Whisper again."
+    ),
+) -> None:
+    """Render an avatar-centric explainer video via HyperFrames."""
+    _ensure_input(input_path)
+    # Resolve default avatar to the bundled parts_v3 shipped alongside this
+    # package, so end users can run `vsk video audio.mp3` with no flags.
+    # Project layout: <root>/cli/video_style_kit/__main__.py and
+    # <root>/avatar/parts_v3/, so we step up THREE parents.
+    if avatar_dir is None:
+        bundled = Path(__file__).resolve().parent.parent.parent / "avatar" / "parts_v3"
+        if bundled.exists():
+            avatar_dir = bundled
+        else:
+            console.print(
+                "[red]error[/]: --avatar not given and bundled parts_v3 not found at "
+                f"{bundled}"
+            )
+            raise typer.Exit(code=2)
+    if not avatar_dir.exists():
+        console.print(f"[red]error[/]: avatar folder not found: {avatar_dir}")
+        raise typer.Exit(code=2)
+    try:
+        w, h = (int(x) for x in bg_resolution.lower().split("x"))
+    except ValueError:
+        console.print(f"[red]invalid --bg-resolution: {bg_resolution}[/]")
+        raise typer.Exit(code=2)
+
+    from .video_pipeline import run_video_pipeline
+
+    _log(f"avatar: {avatar_dir}")
+    _log(f"preset: {preset_name}  output: {output_dir}")
+
+    result = run_video_pipeline(
+        input_path=input_path,
+        output_dir=output_dir,
+        preset_name=preset_name,
+        avatar_dir=avatar_dir,
+        fetch_broll=not no_broll,
+        bg_resolution=(w, h),
+        quiet_keyless=quiet_keyless,
+        precomputed_plan=plan_path,
+        precomputed_transcript=transcript_path,
+    )
+    console.print(
+        f"[green]done[/]  {result.output_path}  ({result.duration_seconds:.1f}s, {result.backend})"
+    )
+
+
+@app.command()
 def setup() -> None:
     """Interactive setup for ANTHROPIC_API_KEY (optional).
 
@@ -370,6 +453,113 @@ def _detect_shell_rc() -> Path:
     if "bash" in shell:
         return home / ".bashrc"
     return home / ".profile"
+
+
+@app.command(name="transcribe")
+def transcribe_cmd(
+    input_path: Path = typer.Argument(..., help="Audio or video input"),
+    output: Path = typer.Option(
+        Path("./transcript.json"), "--output", "-o",
+        help="Where to write the per-segment + per-word transcript JSON."
+    ),
+    vocab: str | None = typer.Option(
+        None, "--vocab",
+        help="Comma-separated list of domain terms Whisper should bias "
+             "toward (proper nouns, technical jargon, katakana loanwords). "
+             "Example: --vocab 'コピーライティング,セールスレター,認知バイアス'"
+    ),
+    initial_prompt: str | None = typer.Option(
+        None, "--initial-prompt",
+        help="Override the initial_prompt fed to Whisper. If both --vocab "
+             "and --initial-prompt are given, vocab is appended."
+    ),
+) -> None:
+    """Run Whisper transcription only — produces transcript.json without
+    contacting Anthropic. Use this as Step 1 of the no-API-key Skill flow:
+    the Claude Code agent then drafts edit_plan.json from this transcript
+    and invokes `vsk video --transcript transcript.json --plan edit_plan.json`."""
+    _ensure_input(input_path)
+    from .transcribe import transcribe, write_transcript
+
+    prompt = initial_prompt
+    if vocab:
+        vocab_terms = [t.strip() for t in vocab.split(",") if t.strip()]
+        vocab_hint = "この動画では次の用語が出てきます: " + "、".join(vocab_terms) + "。"
+        prompt = (prompt + " " + vocab_hint) if prompt else vocab_hint
+
+    _log(f"transcribing: {input_path}")
+    if prompt:
+        _log(f"initial_prompt: {prompt[:100]}{'...' if len(prompt) > 100 else ''}")
+    segments = transcribe(input_path, initial_prompt=prompt)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_transcript(segments, output)
+    _log(f"wrote {output} ({len(segments)} segments)", style="green")
+
+
+@app.command(name="character-prompts")
+def character_prompts_cmd(
+    description: str = typer.Option(
+        ...,
+        "--description",
+        "-d",
+        help="Free-form character description. Include species/type, "
+             "colors, notable clothing, accessories. Example: "
+             '"a chubby seal wearing a white beret and a black bow tie".',
+    ),
+    style: str | None = typer.Option(
+        None,
+        "--style",
+        help="Optional style override. Defaults to a kawaii/chibi flat "
+             "vector style suited for the explainer-video composition.",
+    ),
+    extra_notes: str | None = typer.Option(
+        None,
+        "--extra-notes",
+        help='Additional constraints applied to every prompt, e.g. '
+             '"keep the beret always visible, no shoes".',
+    ),
+    output: Path = typer.Option(
+        Path("./character_prompts.md"),
+        "--output",
+        "-o",
+        help="Where to write the generated prompts as Markdown.",
+    ),
+) -> None:
+    """Generate 6 GPT-Image-ready prompts for a custom avatar character.
+
+    The 6 layers produced (must be created in this order for reference
+    consistency in a single generator session):
+
+      1. head_base.png    — full head with hair/ears/accessories, eyes
+                            and mouth areas left BLANK
+      2. eyes_open.png    — sprite-only OPEN eyes on transparent bg
+      3. eyes_closed.png  — sprite-only CLOSED eyes on transparent bg
+      4. mouth_open.png   — sprite-only OPEN mouth on transparent bg
+      5. mouth_closed.png — sprite-only CLOSED mouth on transparent bg
+      6. body.png         — body only, from neck down
+
+    Images 2–5 are compositing sprites — no head, no face outline, just
+    the feature on a transparent background, positioned to land on the
+    corresponding empty area of head_base.png. Paste the prompts
+    one-by-one into your image generator (Sora, Nano Banana, GPT-Image,
+    Midjourney, …). Keeping them in the same conversation lets the
+    model reference earlier images so the six stay visually consistent.
+    """
+    from .character_prompts import make_prompts
+
+    prompts = make_prompts(
+        description=description,
+        style=style,
+        extra_notes=extra_notes,
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(prompts.as_markdown(), encoding="utf-8")
+    _log(f"wrote {output}", style="green")
+    _log(
+        "Paste each prompt into your image generator, save the results "
+        "to avatar/parts_v3/ with the file names shown, and update "
+        "avatar/parts_v3/manifest.json.",
+    )
 
 
 @app.command()

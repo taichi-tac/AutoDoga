@@ -1,0 +1,12 @@
+{
+  "name": "video-style-kit-hyperframes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "hyperframes render"
+  },
+  "dependencies": {
+    "hyperframes": "*"
+  }
+}

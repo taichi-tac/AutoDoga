@@ -1,2 +1,7 @@
 sunagent15/
 .DS_Store
+
+# Avatar art (character images) — licensed for internal use only, never
+# meant to be redistributed via this repo. See video-style-kit/SKILL.md
+# 「配布時の準備」— each user/fork creates their own via ①②タブ.
+avatar/

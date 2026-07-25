@@ -9,3 +9,23 @@ out/
 work/
 .pytest_cache/
 .DS_Store
+node_modules/
+renders/
+
+# ── User-supplied media (see SKILL.md「配布時の準備」) ─────
+# BGM and SEs are not bundled — social/attribution reasons.
+# Bundled Chrome-generated placeholders are still ignored so each user
+# supplies their own licensed audio.
+assets/library/se/*.mp3
+assets/library/se/*.wav
+
+# Avatar art — licensed for internal use only, never meant to be
+# redistributed via this repo. Each user/fork creates their own
+# character via ①キャラ作成/②背景作成 (webapp) or `vsk character-prompts`
+# (CLI) instead — see SKILL.md「配布時の準備」/「必要なもの」.
+avatar/
+
+# Generated per-run output (videos, transcripts, edit_plan.json,
+# rendered compositions) from the webapp — not source, and easily
+# hundreds of MB per project.
+webapp_out/

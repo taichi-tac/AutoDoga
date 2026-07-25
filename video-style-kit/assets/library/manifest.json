@@ -1,0 +1,932 @@
+{
+  "pictograms": [
+    {
+      "name": "thinking-face",
+      "file": "pictograms/thinking-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f914"
+    },
+    {
+      "name": "monocle-face",
+      "file": "pictograms/monocle-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f9d0"
+    },
+    {
+      "name": "surprised-face",
+      "file": "pictograms/surprised-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f632"
+    },
+    {
+      "name": "shocked-face",
+      "file": "pictograms/shocked-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f92f"
+    },
+    {
+      "name": "smiling-face",
+      "file": "pictograms/smiling-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f60a"
+    },
+    {
+      "name": "worried-face",
+      "file": "pictograms/worried-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f61f"
+    },
+    {
+      "name": "frustrated-face",
+      "file": "pictograms/frustrated-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f624"
+    },
+    {
+      "name": "sad-face",
+      "file": "pictograms/sad-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f622"
+    },
+    {
+      "name": "confused-face",
+      "file": "pictograms/confused-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f615"
+    },
+    {
+      "name": "sleeping-face",
+      "file": "pictograms/sleeping-face.svg",
+      "source": "twemoji",
+      "codepoint": "1f634"
+    },
+    {
+      "name": "star-eyes",
+      "file": "pictograms/star-eyes.svg",
+      "source": "twemoji",
+      "codepoint": "1f929"
+    },
+    {
+      "name": "cool-sunglasses",
+      "file": "pictograms/cool-sunglasses.svg",
+      "source": "twemoji",
+      "codepoint": "1f60e"
+    },
+    {
+      "name": "pointing-right",
+      "file": "pictograms/pointing-right.svg",
+      "source": "twemoji",
+      "codepoint": "1f449"
+    },
+    {
+      "name": "pointing-left",
+      "file": "pictograms/pointing-left.svg",
+      "source": "twemoji",
+      "codepoint": "1f448"
+    },
+    {
+      "name": "pointing-up",
+      "file": "pictograms/pointing-up.svg",
+      "source": "twemoji",
+      "codepoint": "1f446"
+    },
+    {
+      "name": "thumbs-up",
+      "file": "pictograms/thumbs-up.svg",
+      "source": "twemoji",
+      "codepoint": "1f44d"
+    },
+    {
+      "name": "thumbs-down",
+      "file": "pictograms/thumbs-down.svg",
+      "source": "twemoji",
+      "codepoint": "1f44e"
+    },
+    {
+      "name": "clap",
+      "file": "pictograms/clap.svg",
+      "source": "twemoji",
+      "codepoint": "1f44f"
+    },
+    {
+      "name": "ok-hand",
+      "file": "pictograms/ok-hand.svg",
+      "source": "twemoji",
+      "codepoint": "1f44c"
+    },
+    {
+      "name": "raised-hand",
+      "file": "pictograms/raised-hand.svg",
+      "source": "twemoji",
+      "codepoint": "270b"
+    },
+    {
+      "name": "waving",
+      "file": "pictograms/waving.svg",
+      "source": "twemoji",
+      "codepoint": "1f44b"
+    },
+    {
+      "name": "muscle",
+      "file": "pictograms/muscle.svg",
+      "source": "twemoji",
+      "codepoint": "1f4aa"
+    },
+    {
+      "name": "praying",
+      "file": "pictograms/praying.svg",
+      "source": "twemoji",
+      "codepoint": "1f64f"
+    },
+    {
+      "name": "person-running",
+      "file": "pictograms/person-running.svg",
+      "source": "twemoji",
+      "codepoint": "1f3c3"
+    },
+    {
+      "name": "person-walking",
+      "file": "pictograms/person-walking.svg",
+      "source": "twemoji",
+      "codepoint": "1f6b6"
+    },
+    {
+      "name": "person-standing",
+      "file": "pictograms/person-standing.svg",
+      "source": "twemoji",
+      "codepoint": "1f9cd"
+    },
+    {
+      "name": "person-office-worker",
+      "file": "pictograms/person-office-worker.svg",
+      "source": "twemoji",
+      "codepoint": "1f9d1-200d-1f4bc"
+    },
+    {
+      "name": "person-technologist",
+      "file": "pictograms/person-technologist.svg",
+      "source": "twemoji",
+      "codepoint": "1f9d1-200d-1f4bb"
+    },
+    {
+      "name": "person-student",
+      "file": "pictograms/person-student.svg",
+      "source": "twemoji",
+      "codepoint": "1f9d1-200d-1f393"
+    },
+    {
+      "name": "person-teacher",
+      "file": "pictograms/person-teacher.svg",
+      "source": "twemoji",
+      "codepoint": "1f9d1-200d-1f3eb"
+    },
+    {
+      "name": "speech-bubble",
+      "file": "pictograms/speech-bubble.svg",
+      "source": "twemoji",
+      "codepoint": "1f4ac"
+    },
+    {
+      "name": "thought-bubble",
+      "file": "pictograms/thought-bubble.svg",
+      "source": "twemoji",
+      "codepoint": "1f4ad"
+    },
+    {
+      "name": "megaphone",
+      "file": "pictograms/megaphone.svg",
+      "source": "twemoji",
+      "codepoint": "1f4e2"
+    },
+    {
+      "name": "light-bulb",
+      "file": "pictograms/light-bulb.svg",
+      "source": "twemoji",
+      "codepoint": "1f4a1"
+    },
+    {
+      "name": "target",
+      "file": "pictograms/target.svg",
+      "source": "twemoji",
+      "codepoint": "1f3af"
+    },
+    {
+      "name": "chart-up",
+      "file": "pictograms/chart-up.svg",
+      "source": "twemoji",
+      "codepoint": "1f4c8"
+    },
+    {
+      "name": "chart-down",
+      "file": "pictograms/chart-down.svg",
+      "source": "twemoji",
+      "codepoint": "1f4c9"
+    },
+    {
+      "name": "chart-bar",
+      "file": "pictograms/chart-bar.svg",
+      "source": "twemoji",
+      "codepoint": "1f4ca"
+    },
+    {
+      "name": "money-bag",
+      "file": "pictograms/money-bag.svg",
+      "source": "twemoji",
+      "codepoint": "1f4b0"
+    },
+    {
+      "name": "yen",
+      "file": "pictograms/yen.svg",
+      "source": "twemoji",
+      "codepoint": "1f4b4"
+    },
+    {
+      "name": "credit-card",
+      "file": "pictograms/credit-card.svg",
+      "source": "twemoji",
+      "codepoint": "1f4b3"
+    },
+    {
+      "name": "laptop",
+      "file": "pictograms/laptop.svg",
+      "source": "twemoji",
+      "codepoint": "1f4bb"
+    },
+    {
+      "name": "desktop",
+      "file": "pictograms/desktop.svg",
+      "source": "twemoji",
+      "codepoint": "1f5a5"
+    },
+    {
+      "name": "phone",
+      "file": "pictograms/phone.svg",
+      "source": "twemoji",
+      "codepoint": "1f4f1"
+    },
+    {
+      "name": "books",
+      "file": "pictograms/books.svg",
+      "source": "twemoji",
+      "codepoint": "1f4da"
+    },
+    {
+      "name": "notebook",
+      "file": "pictograms/notebook.svg",
+      "source": "twemoji",
+      "codepoint": "1f4d3"
+    },
+    {
+      "name": "memo",
+      "file": "pictograms/memo.svg",
+      "source": "twemoji",
+      "codepoint": "1f4dd"
+    },
+    {
+      "name": "clock",
+      "file": "pictograms/clock.svg",
+      "source": "twemoji",
+      "codepoint": "23f0"
+    },
+    {
+      "name": "hourglass",
+      "file": "pictograms/hourglass.svg",
+      "source": "twemoji",
+      "codepoint": "23f3"
+    },
+    {
+      "name": "check-mark",
+      "file": "pictograms/check-mark.svg",
+      "source": "twemoji",
+      "codepoint": "2705"
+    },
+    {
+      "name": "cross-mark",
+      "file": "pictograms/cross-mark.svg",
+      "source": "twemoji",
+      "codepoint": "274c"
+    },
+    {
+      "name": "warning",
+      "file": "pictograms/warning.svg",
+      "source": "twemoji",
+      "codepoint": "26a0"
+    },
+    {
+      "name": "question-mark",
+      "file": "pictograms/question-mark.svg",
+      "source": "twemoji",
+      "codepoint": "2753"
+    },
+    {
+      "name": "exclamation",
+      "file": "pictograms/exclamation.svg",
+      "source": "twemoji",
+      "codepoint": "2757"
+    },
+    {
+      "name": "fire",
+      "file": "pictograms/fire.svg",
+      "source": "twemoji",
+      "codepoint": "1f525"
+    },
+    {
+      "name": "sparkle",
+      "file": "pictograms/sparkle.svg",
+      "source": "twemoji",
+      "codepoint": "2728"
+    },
+    {
+      "name": "rocket",
+      "file": "pictograms/rocket.svg",
+      "source": "twemoji",
+      "codepoint": "1f680"
+    },
+    {
+      "name": "magnifying-glass",
+      "file": "pictograms/magnifying-glass.svg",
+      "source": "twemoji",
+      "codepoint": "1f50d"
+    },
+    {
+      "name": "key",
+      "file": "pictograms/key.svg",
+      "source": "twemoji",
+      "codepoint": "1f511"
+    },
+    {
+      "name": "lock",
+      "file": "pictograms/lock.svg",
+      "source": "twemoji",
+      "codepoint": "1f512"
+    },
+    {
+      "name": "gift",
+      "file": "pictograms/gift.svg",
+      "source": "twemoji",
+      "codepoint": "1f381"
+    },
+    {
+      "name": "trophy",
+      "file": "pictograms/trophy.svg",
+      "source": "twemoji",
+      "codepoint": "1f3c6"
+    },
+    {
+      "name": "medal",
+      "file": "pictograms/medal.svg",
+      "source": "twemoji",
+      "codepoint": "1f3c5"
+    },
+    {
+      "name": "star",
+      "file": "pictograms/star.svg",
+      "source": "twemoji",
+      "codepoint": "2b50"
+    },
+    {
+      "name": "heart",
+      "file": "pictograms/heart.svg",
+      "source": "twemoji",
+      "codepoint": "2764"
+    },
+    {
+      "name": "bell",
+      "file": "pictograms/bell.svg",
+      "source": "twemoji",
+      "codepoint": "1f514"
+    },
+    {
+      "name": "gear",
+      "file": "pictograms/gear.svg",
+      "source": "twemoji",
+      "codepoint": "2699"
+    },
+    {
+      "name": "arrow-right",
+      "file": "pictograms/arrow-right.svg",
+      "source": "twemoji",
+      "codepoint": "27a1"
+    },
+    {
+      "name": "arrow-up",
+      "file": "pictograms/arrow-up.svg",
+      "source": "twemoji",
+      "codepoint": "2b06"
+    },
+    {
+      "name": "arrow-down",
+      "file": "pictograms/arrow-down.svg",
+      "source": "twemoji",
+      "codepoint": "2b07"
+    }
+  ],
+  "icons": [
+    {
+      "name": "check-circle",
+      "file": "icons/check-circle.svg",
+      "source": "material-symbols",
+      "material_name": "check_circle"
+    },
+    {
+      "name": "cancel",
+      "file": "icons/cancel.svg",
+      "source": "material-symbols",
+      "material_name": "cancel"
+    },
+    {
+      "name": "error",
+      "file": "icons/error.svg",
+      "source": "material-symbols",
+      "material_name": "error"
+    },
+    {
+      "name": "warning",
+      "file": "icons/warning.svg",
+      "source": "material-symbols",
+      "material_name": "warning"
+    },
+    {
+      "name": "info",
+      "file": "icons/info.svg",
+      "source": "material-symbols",
+      "material_name": "info"
+    },
+    {
+      "name": "search",
+      "file": "icons/search.svg",
+      "source": "material-symbols",
+      "material_name": "search"
+    },
+    {
+      "name": "settings",
+      "file": "icons/settings.svg",
+      "source": "material-symbols",
+      "material_name": "settings"
+    },
+    {
+      "name": "person",
+      "file": "icons/person.svg",
+      "source": "material-symbols",
+      "material_name": "person"
+    },
+    {
+      "name": "group",
+      "file": "icons/group.svg",
+      "source": "material-symbols",
+      "material_name": "group"
+    },
+    {
+      "name": "school",
+      "file": "icons/school.svg",
+      "source": "material-symbols",
+      "material_name": "school"
+    },
+    {
+      "name": "work",
+      "file": "icons/work.svg",
+      "source": "material-symbols",
+      "material_name": "work"
+    },
+    {
+      "name": "home",
+      "file": "icons/home.svg",
+      "source": "material-symbols",
+      "material_name": "home"
+    },
+    {
+      "name": "chat",
+      "file": "icons/chat.svg",
+      "source": "material-symbols",
+      "material_name": "chat"
+    },
+    {
+      "name": "trending-up",
+      "file": "icons/trending-up.svg",
+      "source": "material-symbols",
+      "material_name": "trending_up"
+    },
+    {
+      "name": "trending-down",
+      "file": "icons/trending-down.svg",
+      "source": "material-symbols",
+      "material_name": "trending_down"
+    },
+    {
+      "name": "bar-chart",
+      "file": "icons/bar-chart.svg",
+      "source": "material-symbols",
+      "material_name": "bar_chart"
+    },
+    {
+      "name": "pie-chart",
+      "file": "icons/pie-chart.svg",
+      "source": "material-symbols",
+      "material_name": "pie_chart"
+    },
+    {
+      "name": "attach-money",
+      "file": "icons/attach-money.svg",
+      "source": "material-symbols",
+      "material_name": "attach_money"
+    },
+    {
+      "name": "credit-card",
+      "file": "icons/credit-card.svg",
+      "source": "material-symbols",
+      "material_name": "credit_card"
+    },
+    {
+      "name": "payments",
+      "file": "icons/payments.svg",
+      "source": "material-symbols",
+      "material_name": "payments"
+    },
+    {
+      "name": "shopping-cart",
+      "file": "icons/shopping-cart.svg",
+      "source": "material-symbols",
+      "material_name": "shopping_cart"
+    },
+    {
+      "name": "lightbulb",
+      "file": "icons/lightbulb.svg",
+      "source": "material-symbols",
+      "material_name": "lightbulb"
+    },
+    {
+      "name": "star",
+      "file": "icons/star.svg",
+      "source": "material-symbols",
+      "material_name": "star"
+    },
+    {
+      "name": "favorite",
+      "file": "icons/favorite.svg",
+      "source": "material-symbols",
+      "material_name": "favorite"
+    },
+    {
+      "name": "thumb-up",
+      "file": "icons/thumb-up.svg",
+      "source": "material-symbols",
+      "material_name": "thumb_up"
+    },
+    {
+      "name": "arrow-forward",
+      "file": "icons/arrow-forward.svg",
+      "source": "material-symbols",
+      "material_name": "arrow_forward"
+    },
+    {
+      "name": "arrow-upward",
+      "file": "icons/arrow-upward.svg",
+      "source": "material-symbols",
+      "material_name": "arrow_upward"
+    },
+    {
+      "name": "arrow-downward",
+      "file": "icons/arrow-downward.svg",
+      "source": "material-symbols",
+      "material_name": "arrow_downward"
+    },
+    {
+      "name": "play-circle",
+      "file": "icons/play-circle.svg",
+      "source": "material-symbols",
+      "material_name": "play_circle"
+    },
+    {
+      "name": "pause-circle",
+      "file": "icons/pause-circle.svg",
+      "source": "material-symbols",
+      "material_name": "pause_circle"
+    },
+    {
+      "name": "stop-circle",
+      "file": "icons/stop-circle.svg",
+      "source": "material-symbols",
+      "material_name": "stop_circle"
+    },
+    {
+      "name": "verified",
+      "file": "icons/verified.svg",
+      "source": "material-symbols",
+      "material_name": "verified"
+    },
+    {
+      "name": "workspace-premium",
+      "file": "icons/workspace-premium.svg",
+      "source": "material-symbols",
+      "material_name": "workspace_premium"
+    },
+    {
+      "name": "flag",
+      "file": "icons/flag.svg",
+      "source": "material-symbols",
+      "material_name": "flag"
+    },
+    {
+      "name": "help",
+      "file": "icons/help.svg",
+      "source": "material-symbols",
+      "material_name": "help"
+    },
+    {
+      "name": "video-camera-back",
+      "file": "icons/video-camera-back.svg",
+      "source": "material-symbols",
+      "material_name": "video_camera_back"
+    },
+    {
+      "name": "campaign",
+      "file": "icons/campaign.svg",
+      "source": "material-symbols",
+      "material_name": "campaign"
+    },
+    {
+      "name": "psychology",
+      "file": "icons/psychology.svg",
+      "source": "material-symbols",
+      "material_name": "psychology"
+    }
+  ],
+  "illustrations": [
+    {
+      "name": "thought-process",
+      "file": "illustrations/thought-process.svg",
+      "source": "undraw",
+      "slug": "thought-process"
+    },
+    {
+      "name": "researching",
+      "file": "illustrations/researching.svg",
+      "source": "undraw",
+      "slug": "researching"
+    },
+    {
+      "name": "brainstorming",
+      "file": "illustrations/brainstorming.svg",
+      "source": "undraw",
+      "slug": "brainstorming"
+    },
+    {
+      "name": "learning",
+      "file": "illustrations/learning.svg",
+      "source": "undraw",
+      "slug": "learning"
+    },
+    {
+      "name": "continuous-learning",
+      "file": "illustrations/continuous-learning.svg",
+      "source": "undraw",
+      "slug": "continuous-learning"
+    },
+    {
+      "name": "reading",
+      "file": "illustrations/reading.svg",
+      "source": "undraw",
+      "slug": "reading"
+    },
+    {
+      "name": "notebook",
+      "file": "illustrations/notebook.svg",
+      "source": "undraw",
+      "slug": "notebook"
+    },
+    {
+      "name": "problem-solving",
+      "file": "illustrations/problem-solving.svg",
+      "source": "undraw",
+      "slug": "problem-solving"
+    },
+    {
+      "name": "questions",
+      "file": "illustrations/questions.svg",
+      "source": "undraw",
+      "slug": "questions"
+    },
+    {
+      "name": "team-work",
+      "file": "illustrations/team-work.svg",
+      "source": "undraw",
+      "slug": "team-work"
+    },
+    {
+      "name": "teamwork",
+      "file": "illustrations/teamwork.svg",
+      "source": "undraw",
+      "slug": "teamwork"
+    },
+    {
+      "name": "business-plan",
+      "file": "illustrations/business-plan.svg",
+      "source": "undraw",
+      "slug": "business-plan"
+    },
+    {
+      "name": "business-deal",
+      "file": "illustrations/business-deal.svg",
+      "source": "undraw",
+      "slug": "business-deal"
+    },
+    {
+      "name": "success-factors",
+      "file": "illustrations/success-factors.svg",
+      "source": "undraw",
+      "slug": "success-factors"
+    },
+    {
+      "name": "goal",
+      "file": "illustrations/goal.svg",
+      "source": "undraw",
+      "slug": "goal"
+    },
+    {
+      "name": "success",
+      "file": "illustrations/success.svg",
+      "source": "undraw",
+      "slug": "success"
+    },
+    {
+      "name": "growth-analytics",
+      "file": "illustrations/growth-analytics.svg",
+      "source": "undraw",
+      "slug": "growth-analytics"
+    },
+    {
+      "name": "growing",
+      "file": "illustrations/growing.svg",
+      "source": "undraw",
+      "slug": "growing"
+    },
+    {
+      "name": "target",
+      "file": "illustrations/target.svg",
+      "source": "undraw",
+      "slug": "target"
+    },
+    {
+      "name": "revenue",
+      "file": "illustrations/revenue.svg",
+      "source": "undraw",
+      "slug": "revenue"
+    },
+    {
+      "name": "savings",
+      "file": "illustrations/savings.svg",
+      "source": "undraw",
+      "slug": "savings"
+    },
+    {
+      "name": "wallet",
+      "file": "illustrations/wallet.svg",
+      "source": "undraw",
+      "slug": "wallet"
+    },
+    {
+      "name": "credit-card",
+      "file": "illustrations/credit-card.svg",
+      "source": "undraw",
+      "slug": "credit-card"
+    },
+    {
+      "name": "shopping",
+      "file": "illustrations/shopping.svg",
+      "source": "undraw",
+      "slug": "shopping"
+    },
+    {
+      "name": "receipt",
+      "file": "illustrations/receipt.svg",
+      "source": "undraw",
+      "slug": "receipt"
+    },
+    {
+      "name": "financial-data",
+      "file": "illustrations/financial-data.svg",
+      "source": "undraw",
+      "slug": "financial-data"
+    },
+    {
+      "name": "friendly-guy-avatar",
+      "file": "illustrations/friendly-guy-avatar.svg",
+      "source": "undraw",
+      "slug": "friendly-guy-avatar"
+    },
+    {
+      "name": "greek-freak",
+      "file": "illustrations/greek-freak.svg",
+      "source": "undraw",
+      "slug": "greek-freak"
+    },
+    {
+      "name": "celebrating",
+      "file": "illustrations/celebrating.svg",
+      "source": "undraw",
+      "slug": "celebrating"
+    },
+    {
+      "name": "positive-attitude",
+      "file": "illustrations/positive-attitude.svg",
+      "source": "undraw",
+      "slug": "positive-attitude"
+    },
+    {
+      "name": "happy-announcement",
+      "file": "illustrations/happy-announcement.svg",
+      "source": "undraw",
+      "slug": "happy-announcement"
+    },
+    {
+      "name": "warning",
+      "file": "illustrations/warning.svg",
+      "source": "undraw",
+      "slug": "warning"
+    },
+    {
+      "name": "product-demo",
+      "file": "illustrations/product-demo.svg",
+      "source": "undraw",
+      "slug": "product-demo"
+    },
+    {
+      "name": "video-influencer",
+      "file": "illustrations/video-influencer.svg",
+      "source": "undraw",
+      "slug": "video-influencer"
+    },
+    {
+      "name": "youtube-tutorial",
+      "file": "illustrations/youtube-tutorial.svg",
+      "source": "undraw",
+      "slug": "youtube-tutorial"
+    },
+    {
+      "name": "online-video",
+      "file": "illustrations/online-video.svg",
+      "source": "undraw",
+      "slug": "online-video"
+    },
+    {
+      "name": "video-streaming",
+      "file": "illustrations/video-streaming.svg",
+      "source": "undraw",
+      "slug": "video-streaming"
+    },
+    {
+      "name": "presentation",
+      "file": "illustrations/presentation.svg",
+      "source": "undraw",
+      "slug": "presentation"
+    },
+    {
+      "name": "programming",
+      "file": "illustrations/programming.svg",
+      "source": "undraw",
+      "slug": "programming"
+    },
+    {
+      "name": "code-review",
+      "file": "illustrations/code-review.svg",
+      "source": "undraw",
+      "slug": "code-review"
+    },
+    {
+      "name": "artificial-intelligence",
+      "file": "illustrations/artificial-intelligence.svg",
+      "source": "undraw",
+      "slug": "artificial-intelligence"
+    },
+    {
+      "name": "ai-agent",
+      "file": "illustrations/ai-agent.svg",
+      "source": "undraw",
+      "slug": "ai-agent"
+    },
+    {
+      "name": "predictive-analytics",
+      "file": "illustrations/predictive-analytics.svg",
+      "source": "undraw",
+      "slug": "predictive-analytics"
+    },
+    {
+      "name": "analytics-setup",
+      "file": "illustrations/analytics-setup.svg",
+      "source": "undraw",
+      "slug": "analytics-setup"
+    },
+    {
+      "name": "in-thought",
+      "file": "illustrations/in-thought.svg",
+      "source": "undraw",
+      "slug": "in-thought"
+    },
+    {
+      "name": "startup-life",
+      "file": "illustrations/startup-life.svg",
+      "source": "undraw",
+      "slug": "startup-life"
+    }
+  ]
+}
