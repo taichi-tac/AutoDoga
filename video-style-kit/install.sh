@@ -16,15 +16,34 @@ warn() { printf "\033[1;33m[install]\033[0m %s\n" "$*"; }
 die() { printf "\033[1;31m[install]\033[0m %s\n" "$*" >&2; exit 1; }
 
 # ── Python ────────────────────────────────────────────────────────────
-if ! command -v python3 >/dev/null; then
-    die "python3 is required (install Python 3.11+ first)"
+# Prefer specific, known-stable minor versions over the bare `python3`
+# on PATH — on at least one dev machine, Homebrew's python@3.14 had a
+# broken pyexpat build (symbol mismatch against the system libexpat),
+# which fails venv's `ensurepip` step with a cryptic traceback. `python3`
+# alone can silently start pointing at whatever the newest installed
+# formula is after a `brew upgrade`, so we smoke-test each candidate
+# (the same import ensurepip needs) before committing to it, rather
+# than trusting `command -v python3` blindly.
+PYTHON_BIN=""
+for cand in python3.13 python3.12 python3.11 python3; do
+    if ! command -v "$cand" >/dev/null; then
+        continue
+    fi
+    if ! "$cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)' 2>/dev/null; then
+        continue
+    fi
+    if ! "$cand" -c 'import ensurepip, xml.parsers.expat' 2>/dev/null; then
+        warn "$cand found but its stdlib looks broken (ensurepip/pyexpat import failed) — skipping"
+        continue
+    fi
+    PYTHON_BIN="$cand"
+    break
+done
+if [ -z "$PYTHON_BIN" ]; then
+    die "No working Python 3.11+ found. Candidates tried: python3.13, python3.12, python3.11, python3. Install one (e.g. 'brew install python@3.12') and re-run."
 fi
-PY_VER=$(python3 -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')
-say "python3 ${PY_VER} detected"
-PY_OK=$(python3 -c 'import sys; print(int(sys.version_info >= (3,11)))')
-if [ "${PY_OK}" != "1" ]; then
-    die "Python 3.11+ required (you have ${PY_VER})"
-fi
+PY_VER=$("$PYTHON_BIN" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}")')
+say "using ${PYTHON_BIN} (${PY_VER})"
 
 # ── ffmpeg ─────────────────────────────────────────────────────────────
 if ! command -v ffmpeg >/dev/null; then
@@ -72,7 +91,7 @@ fi
 # ── venv ──────────────────────────────────────────────────────────────
 if [ ! -d ".venv" ]; then
     say "creating .venv"
-    python3 -m venv .venv
+    "$PYTHON_BIN" -m venv .venv
 fi
 
 # shellcheck disable=SC1091
